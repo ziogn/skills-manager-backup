@@ -1,0 +1,14 @@
+{
+  "schema_version": 1,
+  "skill_id": "8d8fc298-a8d1-4483-966a-77720b8c1fc0",
+  "path": "build-goal-prompt",
+  "path_key": "build-goal-prompt",
+  "enabled": true,
+  "tags": [],
+  "source": {
+    "type": "local",
+    "ref": null,
+    "subpath": null,
+    "branch": null
+  }
+}

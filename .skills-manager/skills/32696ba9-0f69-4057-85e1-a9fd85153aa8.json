@@ -1,0 +1,14 @@
+{
+  "schema_version": 1,
+  "skill_id": "32696ba9-0f69-4057-85e1-a9fd85153aa8",
+  "path": "fuioupay-pay-skill",
+  "path_key": "fuioupay-pay-skill",
+  "enabled": true,
+  "tags": [],
+  "source": {
+    "type": "local",
+    "ref": null,
+    "subpath": null,
+    "branch": null
+  }
+}
