@@ -4,3 +4,6 @@ Thumbs.db
 .skills-manager.lock
 __pycache__/
 *.pyc
+
+# Mnemon 本地记忆（USER.md / MEMORY.md / memories.json），不入公开备份
+.mnemon/
