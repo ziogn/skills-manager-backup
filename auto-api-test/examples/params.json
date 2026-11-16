@@ -1,0 +1,6 @@
+{
+  "baseUrl": "http://127.0.0.1:8787",
+  "username": "demo",
+  "password": "demo-pass",
+  "remark": "auto-api-test 示例订单"
+}

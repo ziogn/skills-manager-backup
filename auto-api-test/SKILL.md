@@ -1,0 +1,311 @@
+---
+name: auto-api-test
+description: 把 Markdown 写的接口自动化测试流程解析并执行成可归档的 HTML 响应报告：按固定章节规范手写或维护流程（公共参数声明、前置条件、测试流程），用 run --check 静态校验、run 真实发请求、run --persist-params 把后置赋值回写 param.json、results 列出历史报告，报告里的步骤可展开/收起便于快速定位；当用户要求「按 Markdown 跑接口测试」「生成接口响应报告」「回归接口流程」「把 token 写进 param.json」「改报告模板/步骤折叠」时使用。
+---
+
+# auto-api-test：Markdown 接口测试 → HTML 响应报告
+
+把一份按固定章节写的 Markdown 测试流程解析成真实 HTTP 请求，按顺序跑完前置条件与测试步骤，把每一步的请求参数、响应头、响应体、断言结果渲染成可直接归档的 HTML；报告里的每个步骤可展开/收起，失败步骤默认展开，便于快速定位。
+
+## 何时使用
+
+- 用户给出一份 Markdown 接口测试流程，要求「跑一下」「回归」「生成响应报告」。
+- 用户要求新增或维护接口测试流程，并希望后续能重复执行。
+- 需要把一次业务流程（登录 → 查询 → 下单）的响应留档成 HTML。
+- 用户要求把登录 token 等后置赋值写进 `param.json`，供下次运行或其他工具复用。
+- 用户要求改 HTML 报告模板，让步骤可折叠、快速浏览定位。
+
+不适用：压测、并发编排、UI 测试、需要内置鉴权或重试策略的场景。
+
+## 步骤
+
+1. **判断输入形态**：用户逐条给出完整接口规格（请求头、请求体、断言、后置操作）时，不要用 `new` 简写——`new` 只生成「待补充接口」骨架，必须按 `templates/test-flow.md` 手写完整流程。只有「1. 名称 方法 路径」这种极简列表才用 `new`。`param.json` 里会被后置赋值覆盖的键（如 `token`）先写占位值，不要提交真实凭据。
+2. **先核对端点真实方法**：写断言前，用 `grep` 找路由定义（如 Spring 的 `@GetMapping`/`@PostMapping`）与 DTO 字段，再用 `curl` 对同一份 body 试真实方法，确认 HTTP 状态码与业务 `code`。规格写的方法/字段与实现冲突时，按真实端点落地，把偏差写进流程文件顶部 HTML 注释，并在交付说明里给出证据（状态码 + 业务 code + 代码位置）；不要为了迁就规格删掉请求体或改成 query。
+3. **只读模板与脚本说明**：编写阶段读 `templates/test-flow.md` 与 `scripts/README.md` 就够；DSL 可用对象与求值作用域以本文「断言 DSL」为准（含 `response.rawBody`），不要为了确认能力去通读 `scripts/lib/`。`parser.mjs`、`runner.mjs`、`dsl.mjs` 只在排查解析/断言报错或扩展能力时定点读。
+4. **写公共参数文件**：文件名可自定义（`param.json`、`params.json` 都行），放在流程 Markdown 同级目录，用 `> ./param.json` 引用。后置操作会写入的键（如 `token`）先放占位值，不要提交真实凭据。
+5. **手写流程 Markdown**：一级标题与文件名同名；三个二级标题固定；接口步骤的四级标题按 `url`、`请求头参数`、`path 参数`、`query 参数`、`请求体参数`、`断言`、`前置操作`、`后置操作` 顺序。复用登录态时，`## 前置条件` 写 `> ./owner-login.md`，后续步骤用 `{cashierToken}` 引用前置流程写入的公共参数，不要内联重复登录步骤，也不要把 token 明文写进请求头。
+6. **静态校验**：`node scripts/auto-api-test.mjs run <path> --check`，退出码 0 再发真实请求。注意 `--check` 只做解析与公共参数读取，不检查「GET 带请求体」这类运行期约束——它通过不代表能跑通。
+7. **只跑一次真实请求**：`node scripts/auto-api-test.mjs run <path>`；需要把 `=> param.xxx` 落盘时加 `--persist-params`（默认不加，避免真实 token 落盘）。每次 run 都会新增一份 HTML，不要为了看结果重复跑。
+8. **核对结果**：用 `results <path>` 列出报告，再从 HTML 里提取断言与响应文本核对；`--json` 的 `summary` 与 `steps` 也能直接看通过数。断言条数要与流程里写的一致，防止 `.size` 这类空过。
+9. **清理旧报告**：删公共参数、改流程、复跑验证都会新增 HTML；跑完删掉多余报告，只留最新一份。
+10. **交付说明**：给出报告路径、通过数；有偏差时给出实测证据与代码依据；不要静默改写用户给的方法/字段。
+
+## 交付前自检
+
+- [ ] 流程文件不是 `new` 生成的「待补充接口」骨架，请求头/请求体/断言/后置操作四段齐全。
+- [ ] 新建流程交付时，`param.json` 的 `token` 是占位值，不是真实 JWT（用户要求回写时除外）。
+- [ ] 只真实 run 了一次，`response/` 只新增一份报告。
+- [ ] 报告路径、通过数、偏差证据都写进回复。
+
+## 快速开始
+
+```bash
+# 1. 启动示例用的本地 mock（仅 examples/ 使用，不连真实系统）
+node examples/mock-server.mjs
+
+# 2. 运行示例流程
+node scripts/auto-api-test.mjs run examples/user-flow.md
+
+# 3. 查看历史结果
+node scripts/auto-api-test.mjs results examples/user-flow.md
+```
+
+脚本零第三方依赖，Node.js ≥ 18.17（内置 fetch）。依赖声明见 `scripts/package.json`。
+
+## 目录结构
+
+```
+auto-api-test/
+├── SKILL.md
+├── scripts/
+│   ├── auto-api-test.mjs      # CLI：new / run / results
+│   ├── lib/                   # parser / dsl / runner / report / scaffold / results
+│   ├── package.json           # 依赖声明（无第三方依赖）
+│   └── README.md              # 脚本细节、模板占位符、扩展说明
+├── templates/
+│   ├── response.html          # HTML 响应报告模板（步骤折叠样式与工具栏）
+│   └── test-flow.md           # Markdown 测试流程模板
+└── examples/
+    ├── mock-server.mjs        # 本地 mock（明确标注，不连真实系统）
+    ├── params.json
+    ├── login-flow.md
+    ├── user-flow.md
+    └── response/              # 运行后生成的 HTML 报告
+```
+
+## Markdown 测试文件规范
+
+### 章节骨架
+
+```markdown
+# user-flow                      ← 一级标题 = 流程名称，必须与文件名同名
+
+## 公共参数声明                  ← 只引用一个 JSON 文件
+> ./params.json
+
+## 前置条件                      ← 两种写法，可同时使用
+> ./login-flow.md               ← 写法 1：引用其他 Markdown 测试文件
+### 1. 健康检查                  ← 写法 2：像测试流程一样声明接口步骤
+
+## 测试流程                      ← 至少一个接口步骤
+### 1. 查询用户详情
+```
+
+- 三个二级标题必须齐全、顺序固定；缺章节、缺接口都会报错并给出行号。
+- 前置条件与测试流程下的三级标题必须带序号，从 1 连续递增：`### 1. 登录`。
+- 前置条件可以写 `无`；测试流程不能为空。
+
+### 接口步骤的八个四级标题
+
+顺序固定：`url`、`请求头参数`、`path 参数`、`query 参数`、`请求体参数`、`断言`、`前置操作`、`后置操作`。
+
+- `url` 与 `断言` 必填；其余可省略，出现时必须按上述顺序。
+- `url` 段首可写 HTTP 方法：`POST {baseUrl}/api/auth/login`。省略时按「有请求体参数 → POST，否则 GET」推断，报告里会标注。
+- 规格写 GET 但端点实际是 POST 时，按真实端点写 POST，并在流程文件顶部 HTML 注释与交付说明里给出证据（例如 GET 带 body 返回 HTTP 200 + `{"code":500,"msg":"不支持的请求"}`，而 Controller 是 `@PostMapping` + `@RequestBody`）。
+- 四个参数段用表格，表头固定：
+
+```markdown
+| 参数名 | 参数类型 | 是否必填 | 参数描述 | 参数示例 |
+| - | - | - | - | - |
+| token | string | 是 | 登录令牌 | {token} |
+```
+
+- 参数类型：`string`、`number`、`integer`、`boolean`、`object`、`array`、`null`（也接受 字符串/数字/整数/布尔/对象/数组）。
+- 是否必填：`是` / `否`。必填且值为空 → 该步骤失败；选填且值为空 → 不发送该参数。
+- 请求体参数名支持点号嵌套：`user.name` → `{"user":{"name":...}}`。
+
+### 断言 DSL
+
+断言是有序列表，每行一条：
+
+```markdown
+1. `assert response.code == 200, 响应异常`
+2. `assert response.body.code == 0, 业务码异常`
+3. `assert response.body.data.records.map(m=>m.value).reduce((a,b)=>a+b,0) == 30, 金额合计异常`
+```
+
+可用对象：
+
+| 对象 | 含义 |
+| - | - |
+| `response` | 本次响应 |
+| `response.code` | HTTP 状态码 |
+| `response.body` | 响应体（JSON 自动解析，否则为文本） |
+| `response.rawBody` | 原始响应文本（未经 JSON.parse，19 位 Long 等大整数不丢精度） |
+| `response.headers` | 响应头（键名小写） |
+| `request` | 本次请求：`method`、`url`、`headers`、`path`、`query`、`body` |
+| `param` | 公共参数（可读写） |
+
+语法：
+
+- `assert 布尔表达式, 错误消息` —— 表达式按 JS 求值，必要时用 `()` 澄清。
+- `表达式 => param.xxx` —— 把表达式结果写入公共参数，后续步骤可用 `{xxx}` 引用。
+- 消息可加引号也可不加；断言条目可写成行内代码（反引号）或裸文本。
+- 求值作用域只有 `response`、`request`、`param` 三个变量，没有 `console`、`require`、`process`。
+
+#### 断言空过与精度
+
+- 数组没有 `.size`：`response.body.data.records.size != 0` 恒为 `undefined != 0` → true，断言永远通过。改成 `.length != 0` 保留原意，不要为了通过删掉「数据非空」断言；并在流程文件顶部 HTML 注释或交付说明里写清原表达式为什么失效。
+- 19 位 Long 经 `JSON.parse` 会舍入（`2118170102206758914` → `2118170102206759000`），不要用 `response.body...staffId` 比较或回传；用 `response.rawBody` 正则取原样数字，例如 `{1.response.rawBody.match(/"staffId":(2118170102206758914)/)[1]}`。
+- 正则量词 `{19}` 会被 `{变量}` 替换逻辑截断（`{19}` 被当成变量原样保留，外层表达式不再求值），用 `\d+` 或写死数字。
+- 断言写完后核对报告里的断言条数与通过数；`--json` 只给步骤状态，断言明细在 HTML。
+
+### 前置操作 / 后置操作
+
+其下每个五级标题是一个断言步骤，标题带序号，正文是 DSL：
+
+```markdown
+#### 前置操作
+
+##### 1. 请求头 token 参数有值
+`assert request.headers.token != null, '无 token'`
+
+#### 后置操作
+
+##### 1. 请求正常
+`assert response.code == 200, 响应异常`
+
+##### 2. 设置全局公共参数
+`response.body.data.token => param.token`
+```
+
+执行顺序：组装请求 → 前置操作 → 发送请求 → 断言 → 后置操作。前置操作失败时终止该步骤，不发送请求。
+
+### 公共参数与变量
+
+- `## 公共参数声明` 只允许一个 `> path.json`，路径相对 Markdown 文件解析；文件名可自定义（`param.json` / `params.json` 均可）。
+- `{baseUrl}` / `{param.baseUrl}` 取公共参数；`{2.response.body.data.name}` 取本流程第 2 步的响应。
+- 序号引用只在同一章节内有效（前置条件、测试流程各自编号）；跨章节请用后置操作写入 `param`。
+- 引用不存在的变量 → 该步骤失败，错误信息以「未定义」开头，不会静默传空值。
+- `param` 默认只在本次运行的内存里生效；要让 `=> param.xxx` 的结果落盘供下次运行或其他工具复用，加 `--persist-params`（只回写被赋值过的键，文件其余键与顺序不动）。
+- 回写成功时输出 `公共参数已回写：<path>（key1、key2）`；`--json` 下对应 `paramsPersisted: { path, keys }`。
+
+#### 排查：xxx 没写入 param.json
+
+按顺序判断，不要先改流程：
+
+1. 运行命令是否带 `--persist-params`？不带时 `param` 只在内存，跑完文件不变——这是默认行为，不是流程写错。
+2. 流程里是否有对应的后置操作 `response.body.data.token => param.xxx`？目标键名要与用户说的键名一致。
+3. 该步骤是否通过？后置赋值失败时输出是「公共参数未回写」，报告里能看到该后置操作的错误。
+4. 以上都成立仍没写入，才怀疑脚本：读 `scripts/lib/runner.mjs` 的 `persistParams` 与 `assigned` 记录，改完先跑 examples 回归再跑真实流程。
+
+#### 删除或改名公共参数
+
+1. 先找引用：`grep -rn "token" docs/automated-test-cases/`，三种写法都要看：`{token}`、`param.token`、`=> param.token`。
+2. 删 `param.json` 里的键。
+3. 同步改流程文件：请求头/请求体示例里的 `{token}`、断言里的 `param.token`、后置赋值 `=> param.token` 都要删或改。只删 `param.json` 会让流程运行时报「未定义」；留着 `=> param.token` 时 `--persist-params` 会把键写回来。
+4. 重跑一次，确认通过并给出报告路径；清理重复报告。
+5. 响应字段断言（如 `response.body.data.token != null`）不是公共参数引用，不用删。
+
+### 前置条件的两种写法
+
+1. 引用文件：`> ./login-flow.md`，先完整执行被引用流程；被引用流程的公共参数只补充当前流程没有的键，当前流程同名键优先；循环引用会报错。
+2. 内联步骤：像测试流程一样写 `### 1. ...`，按序号顺序执行。
+
+两种写法同时存在时：先按顺序执行引用的文件，再执行内联步骤。
+
+引用文件时 run 输出里会出现 `✓ [前置流程 owner-login.md] 1. ...`；被引用流程的后置赋值（如 `=> param.cashierToken`）对当前流程后续步骤可见，后续步骤用 `{cashierToken}` 引用即可。
+
+## HTML 报告：步骤可展开/收起
+
+- 每个接口步骤渲染成 `<details class="step step--passed|failed" id="step-N">`，标题行是 `<summary class="step-header">`：状态徽标、`章节 序号. 名称`、方法、URL、耗时。点击标题行展开/收起。
+- 通过步骤默认收起，失败步骤带 `open` 默认展开；顶部工具栏有「全部展开 / 全部收起」，打印前自动全部展开、打印后恢复。
+- 改样式只改 `templates/response.html`（`.step`、`.step-header`、`.toolbar` 与末尾脚本）；改步骤结构要同步 `scripts/lib/report.mjs` 的 `renderStep`，`<details>` 与 `<summary>` 必须成对，`{{STEPS}}` 占位符契约不变。
+- 验证：跑 `examples/user-flow.md` 后打开报告，5 个步骤都能折叠；故意让一步失败，该步骤默认展开。
+
+## 脚本用法
+
+```bash
+node scripts/auto-api-test.mjs new <path> [流程描述] [--force]
+node scripts/auto-api-test.mjs run <path> [--timeout <ms>] [--json] [--persist-params]
+node scripts/auto-api-test.mjs run <path> --check
+node scripts/auto-api-test.mjs results <path> [--json]
+```
+
+### new [path] [流程描述]
+
+新增测试流程。`path` 不以 `.md` 结尾时自动补全；已存在时报错，`--force` 覆盖。
+
+只适合「1. 名称 方法 路径」这种极简列表；用户给出完整接口规格（请求头、请求体、断言、后置操作）时必须按 `templates/test-flow.md` 手写，`new` 生成的「待补充接口」占位步骤不能交付。
+
+流程描述按行声明接口与前置条件：
+
+```
+1. 登录 POST /api/auth/login
+2. 查询订单 GET /api/orders
+前置: ./login-flow.md
+```
+
+- 每行 `序号. 名称 方法 路径`；省略方法时按 GET 生成。
+- 路径以 `/` 开头时自动补 `{baseUrl}` 前缀。
+- `前置: ./x.md` 生成前置条件引用。
+- 无法识别的行会被忽略并提示；没有可识别接口时生成一个「待补充接口」占位步骤。
+- 同时创建同级 `params.json`（不存在时，内容为 `{}`）与 `response/` 目录。
+
+### run [path]
+
+解析并执行，结果写入同级 `response/`。`--timeout` 默认 30000 ms；`--check` 只做静态校验不发请求；`--json` 输出机器可读摘要；`--persist-params` 把本次 `=> param.xxx` 赋值回写到公共参数 JSON 文件（默认不回写，`param` 只存在于内存）。
+
+`--check` 只解析章节、表格、DSL 与公共参数文件，不检查方法/请求体冲突；`GET`/`HEAD` 带请求体在真实 run 时才会报 `GET 请求不能带请求体参数，请在 url 段首显式声明方法`，退出码 1。 用户说「`--check` 报了这个错」时，先按用户命令跑一遍确认；`--check` 通过就再 run 一次拿真实报错与退出码，不要编造 `--check` 的输出。
+
+退出码：`0` 全部通过；`1` 有步骤失败；`2` 用法/解析/配置错误。
+
+### results [path]
+
+列出该 Markdown 文件在 `response/` 下的全部 HTML 报告（按时间倒序），显示文件名、生成时间、状态、断言通过数、大小。`--json` 输出机器可读列表。
+
+## 执行语义
+
+- **不内置鉴权**：token、Cookie、签名都由测试文件在请求头/参数里声明；示例用后置操作把登录 token 写入 `param`。
+- **默认超时 30 秒**：单次请求超时即该步骤失败，可用 `--timeout` 调整。
+- **不自动重试**：失败就是失败，不重发请求。
+- **顺序执行**：前置条件 → 测试流程，严格按序号；某步失败后继续执行后续步骤，便于一次看到全部问题。
+- **后置操作总会执行**：断言失败后仍会执行后置操作，所以 token 可能已写入 `param`，但该步骤仍是失败状态。
+- **方法推断**：url 段首没写方法时，有请求体 → POST，否则 GET；报告里标「推断」。
+- **GET/HEAD 不能带请求体**：运行期报错并终止该步骤，退出码 1；`--check` 不拦。
+- **变量解析**：path 参数 → 步骤响应 / 公共参数；解析不到即「未定义」并终止该步骤。
+- **响应对象**：`response.code`、`statusText`、`headers`、`body`（JSON 自动解析）、`rawBody`（原始文本）、`durationMs`。
+- **DSL 按 JS 求值**：只运行可信的测试文件；表达式可访问 `response`、`request`、`param`。
+
+## 响应结果落盘
+
+- 目录：Markdown 文件同级的 `response/`（不存在时自动创建）。
+- 文件名：`{测试文件名}-{yyyyMMddHHmmss}.html`，例如 `user-flow-20261109033212.html`。
+- 每次 `run` 都会新增一份报告；同一秒内重复运行会追加 `-2`、`-3` 后缀，不覆盖历史结果。
+- 删公共参数、改流程、复跑验证都会多出一份报告：跑完用 `results <path>` 或 `ls response/` 确认，删掉多余报告只留最新一份。
+- 报告里的步骤默认折叠（失败步骤展开），顶部可一键全部展开/收起；打印时自动展开。
+- HTML 模板：`templates/response.html`，渲染流程标题、每个接口的请求参数、响应头、响应体、断言与前置/后置操作结果。模板占位符见 `scripts/README.md`。
+
+## 维护本 skill
+
+- 改 `SKILL.md` 或 `scripts/README.md` 前必须先 read 该文件，否则 edit 报 `file has not been read`。
+- 改完同步：`SKILL.md` 的命令表、`scripts/README.md` 的命令表与模块表。
+- 改报告步骤结构：`templates/response.html` 与 `scripts/lib/report.mjs` 的 `renderStep` 同步改，`<details>`/`<summary>` 成对；`{{STEPS}}` 占位符契约不变。
+- 改完先用 `examples/mock-server.mjs` + `examples/user-flow.md` 回归（应 5/5 通过），再跑真实流程。
+
+## 常见错误
+
+| 报错 | 处理 |
+| - | - |
+| 二级标题必须依次为… | 补齐或调整三个二级标题 |
+| 三级标题必须带序号 | 改成 `### 1. 名称`，从 1 连续递增 |
+| 表头必须是… | 参数表表头固定五列 |
+| 未定义：{x} | 在 params.json 或前序步骤后置操作里补上 x |
+| 前置条件循环引用 | 检查 `> ./x.md` 的引用链 |
+| `GET 请求不能带请求体参数，请在 url 段首显式声明方法` | 运行期错误（退出码 1，`--check` 不拦）：在 url 段首显式声明 POST/PUT/PATCH，或删掉请求体参数；不要把 body 改成 query |
+| 用户说「xxx 没写入 param.json」 | 先按「排查：xxx 没写入 param.json」判断是脚本不回写还是流程写错，别直接改流程 |
+| 输出「公共参数未回写」 | 后置赋值没成功（表达式报错或求值为 undefined），不是开关没生效；看报告里该后置操作的错误 |
+| 断言全过但结果明显不对 | 检查 `.size`（数组没有该属性，断言恒真）、19 位 Long 精度、正则 `{n}` 量词；见「断言空过与精度」 |
+| 用户说「删掉没用的公共参数」 | 先 grep `{x}`、`param.x`、`=> param.x` 三种引用，再删键并同步改流程；只删 param.json 会「未定义」或被 `--persist-params` 写回 |
+| edit 报 file has not been read | 先 read 该文件再改；改完同步 SKILL.md 命令表与 scripts/README.md |
+
+## 验证清单
+
+- [ ] `node scripts/auto-api-test.mjs run examples/user-flow.md` 退出码 0。
+- [ ] `examples/response/` 下生成 `user-flow-{yyyyMMddHHmmss}.html`。
+- [ ] 报告包含流程标题、请求参数、响应头、响应体。
+- [ ] 报告里每个步骤是 `<details class="step">`，点击标题可展开/收起；失败步骤默认展开；「全部展开/全部收起」可用。
+- [ ] `results examples/user-flow.md` 能列出该报告。
+- [ ] `run examples/user-flow.md --persist-params` 输出「公共参数已回写」并列出 `token`、`lastOrderId`；验证完把 `examples/params.json` 恢复原样。
+- [ ] 缺章节、缺接口、未定义变量、序号错误都能给出带行号的明确报错。
+- [ ] GET 带请求体的流程：`--check` 退出码 0，真实 run 退出码 1 并给出上述报错文案。

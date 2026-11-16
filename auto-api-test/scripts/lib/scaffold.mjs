@@ -1,0 +1,169 @@
+import fs from "node:fs/promises";
+import path from "node:path";
+import { fileURLToPath } from "node:url";
+import { parseTestFile } from "./parser.mjs";
+
+const HERE = path.dirname(fileURLToPath(import.meta.url));
+const TEMPLATE_PATH = path.resolve(HERE, "../../templates/test-flow.md");
+
+/**
+ * new 子命令：用 templates/test-flow.md 作为骨架，替换标题、前置条件与测试流程。
+ */
+export async function createFlow({ target, description = "", force = false }) {
+  if (!target) {
+    throw new Error('new 需要目标路径，例如：new examples/order-flow.md "1. 登录 POST /api/auth/login"');
+  }
+  const absPath = path.resolve(/\.md$/i.test(target) ? target : `${target}.md`);
+  if (!force && (await fileExists(absPath))) {
+    throw new Error(`文件已存在：${absPath}（如需覆盖请加 --force）`);
+  }
+
+  const flowName = path.basename(absPath, path.extname(absPath));
+  const parsed = parseDescription(description);
+  const steps =
+    parsed.steps.length > 0
+      ? parsed.steps
+      : [{ name: "待补充接口", method: null, url: "{baseUrl}/api/example" }];
+
+  const template = await fs.readFile(TEMPLATE_PATH, "utf8");
+  const ast = parseTestFile(template, TEMPLATE_PATH, { requireTitleMatch: false });
+  const lines = template.replace(/\r\n?/g, "\n").split("\n");
+  const replacements = [
+    { start: ast.titleLine, end: ast.titleLine, lines: [`# ${flowName}`] },
+    {
+      start: ast.sections.pre.line + 1,
+      end: ast.sections.pre.endLine,
+      lines: preconditionLines(parsed.preconditions),
+    },
+    {
+      start: ast.sections.flow.line + 1,
+      end: ast.sections.flow.endLine,
+      lines: stepLines(steps),
+    },
+  ];
+  replacements.sort((a, b) => b.start - a.start);
+  for (const replacement of replacements) {
+    lines.splice(replacement.start, replacement.end - replacement.start + 1, ...replacement.lines);
+  }
+  let output = lines.join("\n");
+  if (!output.endsWith("\n")) output += "\n";
+
+  // 生成后立即按同一套规则校验，保证 new 产出的文件一定能被 run 解析。
+  parseTestFile(output, absPath);
+
+  await fs.mkdir(path.dirname(absPath), { recursive: true });
+  await fs.writeFile(absPath, output, "utf8");
+
+  const paramsPath = path.join(path.dirname(absPath), "params.json");
+  let createdParams = false;
+  if (!(await fileExists(paramsPath))) {
+    await fs.writeFile(paramsPath, "{}\n", "utf8");
+    createdParams = true;
+  }
+  await fs.mkdir(path.join(path.dirname(absPath), "response"), { recursive: true });
+
+  return {
+    path: absPath,
+    paramsPath,
+    createdParams,
+    steps: steps.length,
+    preconditions: parsed.preconditions.length,
+    ignored: parsed.ignored,
+  };
+}
+
+function parseDescription(description) {
+  const steps = [];
+  const preconditions = [];
+  const ignored = [];
+  const text = String(description || "").replace(/\\n/g, "\n");
+  for (const raw of text.split(/\r?\n/)) {
+    const line = raw.trim();
+    if (!line) continue;
+    const pre = /^(?:前置(?:条件)?|preconditions?)\s*[:：]\s*(.+)$/i.exec(line);
+    if (pre) {
+      preconditions.push(pre[1].trim());
+      continue;
+    }
+    const numbered = /^(\d+)[.、)]\s*(.+)$/.exec(line);
+    if (numbered) {
+      const rest = numbered[2].trim();
+      const withMethod = /^(.*?)\s+(GET|POST|PUT|PATCH|DELETE|HEAD|OPTIONS)\s+(\S+)\s*$/i.exec(rest);
+      if (withMethod) {
+        steps.push({
+          name: withMethod[1].trim(),
+          method: withMethod[2].toUpperCase(),
+          url: normalizeUrl(withMethod[3]),
+        });
+        continue;
+      }
+      const withUrl = /^(.*?)\s+(\/\S*)\s*$/.exec(rest);
+      if (withUrl) {
+        steps.push({ name: withUrl[1].trim(), method: null, url: normalizeUrl(withUrl[2]) });
+        continue;
+      }
+      steps.push({ name: rest, method: null, url: "{baseUrl}/api/example" });
+      continue;
+    }
+    ignored.push(line);
+  }
+  return { steps, preconditions, ignored };
+}
+
+function normalizeUrl(url) {
+  if (/^https?:\/\//i.test(url) || url.startsWith("{")) return url;
+  if (url.startsWith("/")) return `{baseUrl}${url}`;
+  return url;
+}
+
+function preconditionLines(preconditions) {
+  if (preconditions.length === 0) return ["", "无", ""];
+  return ["", ...preconditions.map((item) => `> ${item}`), ""];
+}
+
+function stepLines(steps) {
+  const out = [""];
+  steps.forEach((step, index) => {
+    const method = step.method || "GET";
+    const hasBody = method === "POST" || method === "PUT" || method === "PATCH";
+    out.push(`### ${index + 1}. ${step.name}`, "");
+    out.push("#### url", `${method} ${step.url}`, "");
+    out.push(
+      "#### 请求头参数",
+      "",
+      "| 参数名 | 参数类型 | 是否必填 | 参数描述 | 参数示例 |",
+      "| - | - | - | - | - |",
+      hasBody ? "| Content-Type | string | 是 | 请求体类型 | application/json |" : "| - | - | - | - | - |",
+      "",
+    );
+    for (const section of ["path 参数", "query 参数", "请求体参数"]) {
+      out.push(
+        `#### ${section}`,
+        "",
+        "| 参数名 | 参数类型 | 是否必填 | 参数描述 | 参数示例 |",
+        "| - | - | - | - | - |",
+        "| - | - | - | - | - |",
+        "",
+      );
+    }
+    out.push("#### 断言", "", "1. `assert response.code == 200, 响应异常`", "");
+    out.push(
+      "#### 前置操作",
+      "",
+      "##### 1. 请求已组装",
+      "`assert request.url != null, '请求 URL 为空'`",
+      "",
+    );
+    out.push("#### 后置操作", "", "##### 1. 响应正常", "`assert response.code == 200, 响应异常`", "");
+  });
+  return out;
+}
+
+async function fileExists(file) {
+  try {
+    await fs.access(file);
+    return true;
+  } catch {
+    return false;
+  }
+}

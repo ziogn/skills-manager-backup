@@ -1,0 +1,243 @@
+import fs from "node:fs/promises";
+import path from "node:path";
+import { fileURLToPath } from "node:url";
+
+export const VERSION = "1.1.0";
+
+const HERE = path.dirname(fileURLToPath(import.meta.url));
+export const DEFAULT_TEMPLATE = path.resolve(HERE, "../../templates/response.html");
+
+const REQUIRED_PLACEHOLDERS = [
+  "FLOW_TITLE",
+  "SOURCE_FILE",
+  "GENERATED_AT",
+  "STATUS",
+  "STATUS_LABEL",
+  "SUMMARY_TEXT",
+  "SUMMARY",
+  "STEPS",
+  "VERSION",
+];
+
+export async function renderReport({ flow, steps, summary, generatedAt = new Date(), templatePath = DEFAULT_TEMPLATE }) {
+  const template = await fs.readFile(templatePath, "utf8");
+  const status = summary.failed > 0 ? "failed" : "passed";
+  const vars = {
+    FLOW_TITLE: esc(flow.ast.title),
+    SOURCE_FILE: esc(flow.absPath),
+    GENERATED_AT: esc(formatDateTime(generatedAt)),
+    STATUS: status,
+    STATUS_LABEL: status === "passed" ? "全部通过" : "存在失败",
+    SUMMARY_TEXT: esc(
+      `${summary.passed}/${summary.total} 通过${summary.failed > 0 ? `，${summary.failed} 失败` : ""}`,
+    ),
+    SUMMARY: renderSummary(summary),
+    STEPS: steps.map((step, index) => renderStep(step, index)).join("\n"),
+    VERSION,
+  };
+  return fillTemplate(template, vars);
+}
+
+export async function writeReport({ flow, steps, summary, generatedAt = new Date(), templatePath }) {
+  const html = await renderReport({ flow, steps, summary, generatedAt, templatePath });
+  const dir = path.join(path.dirname(flow.absPath), "response");
+  await fs.mkdir(dir, { recursive: true });
+  const stem = path.basename(flow.absPath, path.extname(flow.absPath));
+  const stamp = formatTimestamp(generatedAt);
+  let file = path.join(dir, `${stem}-${stamp}.html`);
+  let suffix = 2;
+  while (await exists(file)) {
+    file = path.join(dir, `${stem}-${stamp}-${suffix}.html`);
+    suffix += 1;
+  }
+  await fs.writeFile(file, html, "utf8");
+  return file;
+}
+
+export function fillTemplate(template, vars) {
+  const seen = new Set();
+  const out = template.replace(/\{\{([A-Z0-9_]+)\}\}/g, (match, key) => {
+    if (!(key in vars)) throw new Error(`HTML 模板占位符 {{ ${key} }} 没有对应值`);
+    seen.add(key);
+    return String(vars[key]);
+  });
+  const missing = REQUIRED_PLACEHOLDERS.filter((key) => !seen.has(key));
+  if (missing.length > 0) {
+    throw new Error(`HTML 模板缺少占位符：${missing.map((key) => `{{${key}}}`).join("、")}`);
+  }
+  return out;
+}
+
+export function formatTimestamp(date = new Date()) {
+  const pad = (value) => String(value).padStart(2, "0");
+  return `${date.getFullYear()}${pad(date.getMonth() + 1)}${pad(date.getDate())}${pad(date.getHours())}${pad(date.getMinutes())}${pad(date.getSeconds())}`;
+}
+
+export function formatDateTime(date = new Date()) {
+  const pad = (value) => String(value).padStart(2, "0");
+  return `${date.getFullYear()}-${pad(date.getMonth() + 1)}-${pad(date.getDate())} ${pad(date.getHours())}:${pad(date.getMinutes())}:${pad(date.getSeconds())}`;
+}
+
+function renderSummary(summary) {
+  const items = [
+    { label: "总步骤", value: summary.total, tone: "" },
+    { label: "通过", value: summary.passed, tone: "pass" },
+    { label: "失败", value: summary.failed, tone: summary.failed > 0 ? "fail" : "" },
+    { label: "耗时", value: `${summary.durationMs} ms`, tone: "" },
+  ];
+  return `<section class="stats">${items
+    .map(
+      (item) =>
+        `<div class="stat ${item.tone ? `stat--${item.tone}` : ""}"><span class="stat-value">${esc(
+          item.value,
+        )}</span><span class="stat-label">${esc(item.label)}</span></div>`,
+    )
+    .join("")}</section>`;
+}
+
+function renderStep(step, index) {
+  const status = step.status === "passed" ? "passed" : "failed";
+  const statusLabel = step.status === "passed" ? "通过" : "失败";
+  const method = (step.method || "GET").toUpperCase();
+  const parts = [];
+  parts.push(
+    `<details class="step step--${status}" id="step-${index + 1}"${status === "failed" ? " open" : ""}>`,
+  );
+  parts.push('<summary class="step-header">');
+  parts.push(`<span class="badge badge--${status}">${statusLabel}</span>`);
+  parts.push(
+    `<h2><span class="step-no">${esc(step.section)} ${step.number}.</span> ${esc(step.name)}</h2>`,
+  );
+  parts.push(`<span class="method method--${method.toLowerCase()}">${esc(method)}</span>`);
+  if (step.methodInferred) {
+    parts.push('<span class="inferred" title="url 段首未声明方法，按是否有请求体推断">推断</span>');
+  }
+  parts.push(`<code class="step-url">${esc(step.url)}</code>`);
+  parts.push(`<span class="step-duration">${esc(step.durationMs)} ms</span>`);
+  parts.push("</summary>");
+  parts.push('<div class="step-body">');
+  parts.push(renderRequest(step.request));
+  parts.push(renderResponse(step.response));
+  parts.push(renderAssertions(step.assertions));
+  parts.push(renderOps("前置操作", step.preOps));
+  parts.push(renderOps("后置操作", step.postOps));
+  if (step.error) {
+    parts.push(`<div class="alert alert--fail"><strong>步骤错误</strong><p>${esc(step.error)}</p></div>`);
+  }
+  parts.push("</div></details>");
+  return parts.join("\n");
+}
+
+function renderRequest(request) {
+  if (!request) {
+    return '<section class="block"><h3>请求参数</h3><p class="muted">未发送请求（步骤在组装请求阶段终止）。</p></section>';
+  }
+  const blocks = [
+    renderKvTable("请求头", request.headers),
+    renderKvTable("path 参数", request.path),
+    renderKvTable("query 参数", request.query),
+    `<div class="param-block"><h4>请求体</h4>${
+      request.body == null
+        ? '<p class="muted">无</p>'
+        : `<pre class="code">${esc(JSON.stringify(request.body, null, 2))}</pre>`
+    }</div>`,
+  ];
+  return `<section class="block"><h3>请求参数</h3><p class="request-line"><span class="method method--${(
+    request.method || "get"
+  ).toLowerCase()}">${esc(request.method)}</span> <code>${esc(request.url)}</code></p><div class="param-grid">${blocks.join(
+    "",
+  )}</div></section>`;
+}
+
+function renderResponse(response) {
+  if (!response) {
+    return '<section class="block"><h3>响应</h3><p class="muted">无响应（请求未发送或失败）。</p></section>';
+  }
+  const bodyText = typeof response.body === "string" ? response.body : JSON.stringify(response.body, null, 2);
+  const codeClass = response.code >= 200 && response.code < 300 ? "ok" : "bad";
+  return `<section class="block"><h3>响应</h3>
+    <p class="response-line"><span class="status-code status-code--${codeClass}">${esc(
+      response.code,
+    )}</span> <span class="muted">${esc(response.statusText || "")}</span> <span class="muted">· ${esc(
+      response.durationMs,
+    )} ms</span></p>
+    <div class="param-grid">
+      ${renderKvTable("响应头", response.headers)}
+      <div class="param-block"><h4>响应体</h4><pre class="code code--body">${esc(bodyText)}</pre></div>
+    </div>
+  </section>`;
+}
+
+function renderKvTable(title, object) {
+  const entries = Object.entries(object || {});
+  if (entries.length === 0) {
+    return `<div class="param-block"><h4>${esc(title)}</h4><p class="muted">无</p></div>`;
+  }
+  const rows = entries
+    .map(
+      ([key, value]) =>
+        `<tr><td><code>${esc(key)}</code></td><td>${esc(
+          typeof value === "string" ? value : JSON.stringify(value),
+        )}</td></tr>`,
+    )
+    .join("");
+  return `<div class="param-block"><h4>${esc(
+    title,
+  )}</h4><table class="kv"><thead><tr><th>参数名</th><th>值</th></tr></thead><tbody>${rows}</tbody></table></div>`;
+}
+
+function renderAssertions(assertions) {
+  if (!assertions || assertions.length === 0) return "";
+  const items = assertions
+    .map(
+      (item) => `<li class="check ${item.passed ? "check--pass" : "check--fail"}">
+    <span class="check-icon">${item.passed ? "✓" : "✗"}</span>
+    <div class="check-body"><code class="check-expr">${esc(item.expr)}</code><p class="check-msg">${esc(
+      item.passed ? item.message : item.error || item.message,
+    )}</p></div>
+  </li>`,
+    )
+    .join("");
+  return `<section class="block"><h3>断言</h3><ul class="checks">${items}</ul></section>`;
+}
+
+function renderOps(title, ops) {
+  if (!ops || ops.length === 0) return "";
+  const items = ops
+    .map(
+      (op) => `<li class="check ${op.passed ? "check--pass" : "check--fail"}">
+    <span class="check-icon">${op.passed ? "✓" : "✗"}</span>
+    <div class="check-body"><p class="check-title">${esc(op.number)}. ${esc(op.op)}</p><code class="check-expr">${esc(
+      op.source,
+    )}</code><p class="check-msg">${esc(op.error || op.message || "")}</p></div>
+  </li>`,
+    )
+    .join("");
+  return `<section class="block"><h3>${esc(title)}</h3><ul class="checks">${items}</ul></section>`;
+}
+
+function esc(value) {
+  return String(value ?? "").replace(/[&<>"']/g, (char) => {
+    switch (char) {
+      case "&":
+        return "&amp;";
+      case "<":
+        return "&lt;";
+      case ">":
+        return "&gt;";
+      case '"':
+        return "&quot;";
+      default:
+        return "&#39;";
+    }
+  });
+}
+
+async function exists(file) {
+  try {
+    await fs.access(file);
+    return true;
+  } catch {
+    return false;
+  }
+}
