@@ -97,6 +97,15 @@ function parseDescription(description) {
         });
         continue;
       }
+      const methodOnly = /^(GET|POST|PUT|PATCH|DELETE|HEAD|OPTIONS)\s+(\/\S*)\s*$/i.exec(rest);
+      if (methodOnly) {
+        steps.push({
+          name: `步骤 ${steps.length + 1}`,
+          method: methodOnly[1].toUpperCase(),
+          url: normalizeUrl(methodOnly[2]),
+        });
+        continue;
+      }
       const withUrl = /^(.*?)\s+(\/\S*)\s*$/.exec(rest);
       if (withUrl) {
         steps.push({ name: withUrl[1].trim(), method: null, url: normalizeUrl(withUrl[2]) });

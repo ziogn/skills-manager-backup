@@ -1,10 +1,11 @@
 import fs from "node:fs/promises";
+import { readFileSync } from "node:fs";
 import path from "node:path";
 import { fileURLToPath } from "node:url";
 
-export const VERSION = "1.1.0";
-
 const HERE = path.dirname(fileURLToPath(import.meta.url));
+const pkg = JSON.parse(readFileSync(path.resolve(HERE, "../package.json"), "utf8"));
+export const VERSION = pkg.version;
 export const DEFAULT_TEMPLATE = path.resolve(HERE, "../../templates/response.html");
 
 const REQUIRED_PLACEHOLDERS = [

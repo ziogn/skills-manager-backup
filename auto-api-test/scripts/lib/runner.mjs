@@ -73,12 +73,14 @@ async function runSteps(steps, ctx, sectionLabel) {
 
 async function runStep(step, ctx) {
   const startedAt = Date.now();
+  const declaredMethod = step.url.method;
+  const inferredMethod = declaredMethod || (step.body.length > 0 ? "POST" : "GET");
   const result = {
     section: ctx.sectionLabel,
     number: step.number,
     name: step.name,
-    method: step.url.method,
-    methodInferred: false,
+    method: inferredMethod,
+    methodInferred: !declaredMethod,
     url: step.url.raw,
     request: null,
     response: null,

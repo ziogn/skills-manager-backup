@@ -1,6 +1,6 @@
 ---
 name: auto-api-test
-description: 把 Markdown 写的接口自动化测试流程解析并执行成可归档的 HTML 响应报告：按固定章节规范手写或维护流程（公共参数声明、前置条件、测试流程），用 run --check 静态校验、run 真实发请求、run --persist-params 把后置赋值回写 param.json、results 列出历史报告，报告里的步骤可展开/收起便于快速定位；当用户要求「按 Markdown 跑接口测试」「生成接口响应报告」「回归接口流程」「把 token 写进 param.json」「改报告模板/步骤折叠」时使用。
+description: 把 Markdown 写的接口测试流程解析并执行成可归档的 HTML 响应报告：支持 run --check 静态校验、run 真实发请求、results 查看历史报告；当用户要求「按 Markdown 跑接口测试」「生成接口响应报告」「回归接口流程」时使用。
 ---
 
 # auto-api-test：Markdown 接口测试 → HTML 响应报告
@@ -19,7 +19,7 @@ description: 把 Markdown 写的接口自动化测试流程解析并执行成可
 
 ## 步骤
 
-1. **判断输入形态**：用户逐条给出完整接口规格（请求头、请求体、断言、后置操作）时，不要用 `new` 简写——`new` 只生成「待补充接口」骨架，必须按 `templates/test-flow.md` 手写完整流程。只有「1. 名称 方法 路径」这种极简列表才用 `new`。`param.json` 里会被后置赋值覆盖的键（如 `token`）先写占位值，不要提交真实凭据。
+1. **判断输入形态**：用户逐条给出完整接口规格（请求头、请求体、断言、后置操作）时，不要用 `new` 简写——`new` 只生成「待补充接口」骨架，必须按 `templates/test-flow.md` 手写完整流程。只有「1. 名称 方法 路径」这种极简列表才用 `new`。`params.json`（也支持 `param.json`）里会被后置赋值覆盖的键（如 `token`）先写占位值，不要提交真实凭据。
 2. **先核对端点真实方法**：写断言前，用 `grep` 找路由定义（如 Spring 的 `@GetMapping`/`@PostMapping`）与 DTO 字段，再用 `curl` 对同一份 body 试真实方法，确认 HTTP 状态码与业务 `code`。规格写的方法/字段与实现冲突时，按真实端点落地，把偏差写进流程文件顶部 HTML 注释，并在交付说明里给出证据（状态码 + 业务 code + 代码位置）；不要为了迁就规格删掉请求体或改成 query。
 3. **只读模板与脚本说明**：编写阶段读 `templates/test-flow.md` 与 `scripts/README.md` 就够；DSL 可用对象与求值作用域以本文「断言 DSL」为准（含 `response.rawBody`），不要为了确认能力去通读 `scripts/lib/`。`parser.mjs`、`runner.mjs`、`dsl.mjs` 只在排查解析/断言报错或扩展能力时定点读。
 4. **写公共参数文件**：文件名可自定义（`param.json`、`params.json` 都行），放在流程 Markdown 同级目录，用 `> ./param.json` 引用。后置操作会写入的键（如 `token`）先放占位值，不要提交真实凭据。
@@ -141,18 +141,18 @@ auto-api-test/
 - `assert 布尔表达式, 错误消息` —— 表达式按 JS 求值，必要时用 `()` 澄清。
 - `表达式 => param.xxx` —— 把表达式结果写入公共参数，后续步骤可用 `{xxx}` 引用。
 - 消息可加引号也可不加；断言条目可写成行内代码（反引号）或裸文本。
-- 求值作用域只有 `response`、`request`、`param` 三个变量，没有 `console`、`require`、`process`。
+- 求值作用域提供 `response`、`request`、`param` 三个变量；表达式按 JS 求值，仍可触达 Node 全局（如 `process`、`console`），不是沙箱。只运行可信的测试文件。
 
 #### 断言空过与精度
 
 - 数组没有 `.size`：`response.body.data.records.size != 0` 恒为 `undefined != 0` → true，断言永远通过。改成 `.length != 0` 保留原意，不要为了通过删掉「数据非空」断言；并在流程文件顶部 HTML 注释或交付说明里写清原表达式为什么失效。
 - 19 位 Long 经 `JSON.parse` 会舍入（`2118170102206758914` → `2118170102206759000`），不要用 `response.body...staffId` 比较或回传；用 `response.rawBody` 正则取原样数字，例如 `{1.response.rawBody.match(/"staffId":(2118170102206758914)/)[1]}`。
-- 正则量词 `{19}` 会被 `{变量}` 替换逻辑截断（`{19}` 被当成变量原样保留，外层表达式不再求值），用 `\d+` 或写死数字。
+- 正则量词 `{n}` 这类字母开头的花括号会被当成变量（如 `{n}` 报「未定义」）；纯数字量词 `{19}` 会原样保留，不会被替换。用 `\d+` 或写死数字。
 - 断言写完后核对报告里的断言条数与通过数；`--json` 只给步骤状态，断言明细在 HTML。
 
 ### 前置操作 / 后置操作
 
-其下每个五级标题是一个断言步骤，标题带序号，正文是 DSL：
+其下每个五级标题是一个操作步骤，标题带序号，正文是 DSL；`=> param.xxx` 赋值只影响后续步骤，不会改变当前步骤已组装的请求：
 
 ```markdown
 #### 前置操作
@@ -169,7 +169,7 @@ auto-api-test/
 `response.body.data.token => param.token`
 ```
 
-执行顺序：组装请求 → 前置操作 → 发送请求 → 断言 → 后置操作。前置操作失败时终止该步骤，不发送请求。
+执行顺序：组装请求 → 前置操作 → 发送请求 → 断言 → 后置操作。前置操作失败时终止该步骤，不发送请求；前置操作里的赋值对当前步骤的 URL/请求体不生效，只影响后续步骤。
 
 ### 公共参数与变量
 
@@ -191,7 +191,7 @@ auto-api-test/
 
 #### 删除或改名公共参数
 
-1. 先找引用：`grep -rn "token" docs/automated-test-cases/`，三种写法都要看：`{token}`、`param.token`、`=> param.token`。
+1. 先找引用：`grep -rn "token" examples/`，三种写法都要看：`{token}`、`param.token`、`=> param.token`。
 2. 删 `param.json` 里的键。
 3. 同步改流程文件：请求头/请求体示例里的 `{token}`、断言里的 `param.token`、后置赋值 `=> param.token` 都要删或改。只删 `param.json` 会让流程运行时报「未定义」；留着 `=> param.token` 时 `--persist-params` 会把键写回来。
 4. 重跑一次，确认通过并给出报告路径；清理重复报告。
@@ -237,6 +237,7 @@ node scripts/auto-api-test.mjs results <path> [--json]
 ```
 
 - 每行 `序号. 名称 方法 路径`；省略方法时按 GET 生成。
+- 只写 `方法 /路径`（如 `1. POST /api/x`）时，方法识别为该动词（如 POST），名称自动生成「步骤 N」。
 - 路径以 `/` 开头时自动补 `{baseUrl}` 前缀。
 - `前置: ./x.md` 生成前置条件引用。
 - 无法识别的行会被忽略并提示；没有可识别接口时生成一个「待补充接口」占位步骤。
@@ -244,7 +245,7 @@ node scripts/auto-api-test.mjs results <path> [--json]
 
 ### run [path]
 
-解析并执行，结果写入同级 `response/`。`--timeout` 默认 30000 ms；`--check` 只做静态校验不发请求；`--json` 输出机器可读摘要；`--persist-params` 把本次 `=> param.xxx` 赋值回写到公共参数 JSON 文件（默认不回写，`param` 只存在于内存）。
+解析并执行，结果写入同级 `response/`。`--timeout` 默认 30000 ms；`--check` 只做静态校验不发请求；`--json` 输出机器可读摘要（`--check` 也可与 `--json` 组合，输出 `{ok, file, steps, ...}`）；`--persist-params` 把本次 `=> param.xxx` 赋值回写到公共参数 JSON 文件（默认不回写，`param` 只存在于内存）。
 
 `--check` 只解析章节、表格、DSL 与公共参数文件，不检查方法/请求体冲突；`GET`/`HEAD` 带请求体在真实 run 时才会报 `GET 请求不能带请求体参数，请在 url 段首显式声明方法`，退出码 1。 用户说「`--check` 报了这个错」时，先按用户命令跑一遍确认；`--check` 通过就再 run 一次拿真实报错与退出码，不要编造 `--check` 的输出。
 
@@ -260,12 +261,12 @@ node scripts/auto-api-test.mjs results <path> [--json]
 - **默认超时 30 秒**：单次请求超时即该步骤失败，可用 `--timeout` 调整。
 - **不自动重试**：失败就是失败，不重发请求。
 - **顺序执行**：前置条件 → 测试流程，严格按序号；某步失败后继续执行后续步骤，便于一次看到全部问题。
-- **后置操作总会执行**：断言失败后仍会执行后置操作，所以 token 可能已写入 `param`，但该步骤仍是失败状态。
+- **后置操作在断言失败后仍执行**：请求失败或前置操作失败时不会执行；断言失败后仍会执行，所以 token 可能已写入 `param`，但该步骤仍是失败状态。
 - **方法推断**：url 段首没写方法时，有请求体 → POST，否则 GET；报告里标「推断」。
 - **GET/HEAD 不能带请求体**：运行期报错并终止该步骤，退出码 1；`--check` 不拦。
 - **变量解析**：path 参数 → 步骤响应 / 公共参数；解析不到即「未定义」并终止该步骤。
 - **响应对象**：`response.code`、`statusText`、`headers`、`body`（JSON 自动解析）、`rawBody`（原始文本）、`durationMs`。
-- **DSL 按 JS 求值**：只运行可信的测试文件；表达式可访问 `response`、`request`、`param`。
+- **DSL 按 JS 求值**：只运行可信的测试文件；表达式可访问 `response`、`request`、`param`，也可触达 Node 全局，不是沙箱。
 
 ## 响应结果落盘
 
@@ -278,7 +279,7 @@ node scripts/auto-api-test.mjs results <path> [--json]
 
 ## 维护本 skill
 
-- 改 `SKILL.md` 或 `scripts/README.md` 前必须先 read 该文件，否则 edit 报 `file has not been read`。
+- 改 `SKILL.md` 或 `scripts/README.md` 前先 read 该文件；是否报 `file has not been read` 取决于所用编辑工具。
 - 改完同步：`SKILL.md` 的命令表、`scripts/README.md` 的命令表与模块表。
 - 改报告步骤结构：`templates/response.html` 与 `scripts/lib/report.mjs` 的 `renderStep` 同步改，`<details>`/`<summary>` 成对；`{{STEPS}}` 占位符契约不变。
 - 改完先用 `examples/mock-server.mjs` + `examples/user-flow.md` 回归（应 5/5 通过），再跑真实流程。
@@ -297,7 +298,7 @@ node scripts/auto-api-test.mjs results <path> [--json]
 | 输出「公共参数未回写」 | 后置赋值没成功（表达式报错或求值为 undefined），不是开关没生效；看报告里该后置操作的错误 |
 | 断言全过但结果明显不对 | 检查 `.size`（数组没有该属性，断言恒真）、19 位 Long 精度、正则 `{n}` 量词；见「断言空过与精度」 |
 | 用户说「删掉没用的公共参数」 | 先 grep `{x}`、`param.x`、`=> param.x` 三种引用，再删键并同步改流程；只删 param.json 会「未定义」或被 `--persist-params` 写回 |
-| edit 报 file has not been read | 先 read 该文件再改；改完同步 SKILL.md 命令表与 scripts/README.md |
+| edit 报 file has not been read | 先 read 该文件再改；该报错取决于编辑工具，不是通用规则；改完同步命令表 |
 
 ## 验证清单
 

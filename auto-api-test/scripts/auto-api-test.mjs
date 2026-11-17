@@ -30,6 +30,7 @@ const USAGE = `auto-api-test — 把 Markdown 接口测试流程跑成 HTML 响�
 退出码：0 成功；1 有步骤失败；2 用法/解析/配置错误`;
 
 const BOOLEAN_FLAGS = new Set(["force", "check", "json", "help", "persist-params"]);
+const VALUE_FLAGS = new Set(["timeout"]);
 
 class UsageError extends Error {}
 
@@ -77,15 +78,54 @@ async function cmdRun(args) {
     throw new UsageError("run 需要 Markdown 文件路径，例如：run examples/user-flow.md");
   }
   if (flags.check) {
-    const result = await checkTestFile(target);
-    const preCount = result.ast.preconditions.steps.length;
-    const flowCount = result.ast.steps.length;
-    const preRefs = result.ast.preconditions.fileRefs.length;
-    console.log(`校验通过：${result.absPath}`);
-    console.log(`接口步骤：${preCount + flowCount} 个（测试流程 ${flowCount}，前置条件 ${preCount}）`);
-    if (preRefs > 0) console.log(`前置流程：${preRefs} 个文件引用`);
-    console.log(`公共参数：${result.paramsPath}`);
-    return 0;
+    try {
+      const result = await checkTestFile(target);
+      const preCount = result.ast.preconditions.steps.length;
+      const flowCount = result.ast.steps.length;
+      const preRefs = result.ast.preconditions.fileRefs.length;
+      if (flags.json) {
+        console.log(
+          JSON.stringify(
+            {
+              ok: true,
+              file: result.absPath,
+              steps: preCount + flowCount,
+              flowSteps: flowCount,
+              preconditionSteps: preCount,
+              preconditionFiles: preRefs,
+              params: result.paramsPath,
+            },
+            null,
+            2,
+          ),
+        );
+        return 0;
+      }
+      console.log(`校验通过：${result.absPath}`);
+      console.log(`接口步骤：${preCount + flowCount} 个（测试流程 ${flowCount}，前置条件 ${preCount}）`);
+      if (preRefs > 0) console.log(`前置流程：${preRefs} 个文件引用`);
+      console.log(`公共参数：${result.paramsPath}`);
+      return 0;
+    } catch (err) {
+      if (flags.json && err instanceof TestFileError) {
+        console.log(
+          JSON.stringify(
+            {
+              ok: false,
+              file: path.resolve(target),
+              error: err.format(),
+            },
+            null,
+            2,
+          ),
+        );
+        return 2;
+      }
+      throw err;
+    }
+  }
+  if (flags.timeout !== undefined && typeof flags.timeout !== "string") {
+    throw new UsageError("--timeout 需要毫秒数");
   }
   const timeoutMs = flags.timeout === undefined ? 30000 : Number(flags.timeout);
   if (!Number.isFinite(timeoutMs) || timeoutMs <= 0) {
@@ -201,6 +241,8 @@ function parseArgs(args) {
       if (next !== undefined && !next.startsWith("--")) {
         flags[key] = next;
         i += 1;
+      } else if (VALUE_FLAGS.has(key)) {
+        throw new UsageError(`--${key} 需要一个值`);
       } else {
         flags[key] = true;
       }

@@ -438,6 +438,15 @@ function parseOps(node, lines, file, sectionName) {
     }
     ops.push({ number, title: match[2].trim(), statements, line: child.line, endLine: child.endLine });
   }
+  if (ops.length === 0) {
+    const first = contentLines(node, lines).find(({ text }) => text.trim() !== "");
+    if (first) {
+      throw new TestFileError(
+        `「${sectionName}」下缺少五级标题（断言步骤），正文不能直接写 DSL；请写成「##### 1. 步骤名」`,
+        { file, line: first.line },
+      );
+    }
+  }
   return ops;
 }
 
