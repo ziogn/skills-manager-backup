@@ -655,7 +655,52 @@ export function summarize(steps) {
   const passed = steps.filter((step) => step.status === "passed").length;
   const failed = steps.filter((step) => step.status === "failed").length;
   const durationMs = steps.reduce((sum, step) => sum + (step.durationMs || 0), 0);
-  return { total, passed, failed, durationMs };
+  const assertions = { total: 0, passed: 0, failed: 0 };
+  for (const step of steps) {
+    for (const item of step.assertions || []) {
+      assertions.total += 1;
+      if (item.passed) assertions.passed += 1;
+      else assertions.failed += 1;
+    }
+  }
+  return { total, passed, failed, durationMs, assertions };
+}
+
+/** 静态检查里能提前发现的断言写法问题；只提示，不阻断运行。 */
+const LINT_RULES = [
+  {
+    pattern: /\.size\b/,
+    message: (expr) =>
+      `断言「${expr}」使用了 .size：JSON 响应里没有该属性，断言可能恒真；数组请用 .length`,
+  },
+];
+
+function lintSteps(steps, absPath, ctx) {
+  for (const step of steps) {
+    for (const item of step.assertions || []) {
+      const expr = (item.statement && item.statement.expr) || item.text || "";
+      for (const rule of LINT_RULES) {
+        if (!rule.pattern.test(expr)) continue;
+        const file = item.origin === "doc" && step.docRef ? step.docRef.file : absPath;
+        addWarning(ctx, {
+          file,
+          line: item.line,
+          step: `${step.number}. ${step.name}`,
+          expr,
+          message: rule.message(expr),
+        });
+      }
+    }
+  }
+}
+
+function addWarning(ctx, warning) {
+  if (!ctx.warnings) ctx.warnings = [];
+  if (!ctx.warningKeys) ctx.warningKeys = new Set();
+  const key = `${warning.file}:${warning.line}:${warning.expr}`;
+  if (ctx.warningKeys.has(key)) return;
+  ctx.warningKeys.add(key);
+  ctx.warnings.push(warning);
 }
 
 export async function checkTestFile(filePath, ctx = { stack: [] }) {
@@ -683,7 +728,8 @@ export async function checkTestFile(filePath, ctx = { stack: [] }) {
       (sum, step) => sum + (step.overridesInfo ? step.overridesInfo.total : 0),
       0,
     );
-    return { ast, absPath, paramsPath, docs, uploads, overrides };
+    lintSteps([...preSteps, ...steps], absPath, ctx);
+    return { ast, absPath, paramsPath, docs, uploads, overrides, warnings: ctx.warnings || [] };
   } finally {
     ctx.stack.pop();
   }

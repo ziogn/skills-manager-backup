@@ -17,6 +17,7 @@ const REQUIRED_PLACEHOLDERS = [
   "SUMMARY_TEXT",
   "SUMMARY",
   "STEPS",
+  "DATA",
   "VERSION",
 ];
 
@@ -30,13 +31,78 @@ export async function renderReport({ flow, steps, summary, generatedAt = new Dat
     STATUS: status,
     STATUS_LABEL: status === "passed" ? "全部通过" : "存在失败",
     SUMMARY_TEXT: esc(
-      `${summary.passed}/${summary.total} 通过${summary.failed > 0 ? `，${summary.failed} 失败` : ""}`,
+      `${summary.passed}/${summary.total} 通过${summary.failed > 0 ? `，${summary.failed} 失败` : ""}${
+        summary.assertions && summary.assertions.total > 0
+          ? `，断言 ${summary.assertions.passed}/${summary.assertions.total} 通过`
+          : ""
+      }`,
     ),
     SUMMARY: renderSummary(summary),
     STEPS: steps.map((step, index) => renderStep(step, index)).join("\n"),
+    DATA: serializeData(buildReportData({ flow, steps, summary, generatedAt })),
     VERSION,
   };
   return fillTemplate(template, vars);
+}
+
+/**
+ * 报告内嵌的结构化数据：report 子命令直接读它，不必解析 HTML。
+ * 只保留可 JSON 序列化的字段，避免把运行时对象（如 FormData）写进报告。
+ */
+export function buildReportData({ flow, steps, summary, generatedAt = new Date() }) {
+  return {
+    version: VERSION,
+    flow: flow.ast.title,
+    file: flow.absPath,
+    generatedAt: formatDateTime(generatedAt),
+    status: summary.failed > 0 ? "failed" : "passed",
+    summary,
+    steps: steps.map((step) => ({
+      section: step.section,
+      number: step.number,
+      name: step.name,
+      doc: step.doc || null,
+      overrides: step.overrides || null,
+      method: step.method,
+      methodInferred: Boolean(step.methodInferred),
+      url: step.url,
+      durationMs: step.durationMs,
+      status: step.status,
+      error: step.error || null,
+      request: step.request || null,
+      response: step.response || null,
+      assertions: (step.assertions || []).map((item) => ({
+        expr: item.expr,
+        message: item.message,
+        origin: item.origin || null,
+        passed: Boolean(item.passed),
+        error: item.error || null,
+      })),
+      preOps: (step.preOps || []).map(serializeOp),
+      postOps: (step.postOps || []).map(serializeOp),
+    })),
+  };
+}
+
+function serializeOp(op) {
+  return {
+    op: op.op,
+    number: op.number,
+    kind: op.kind,
+    source: op.source,
+    origin: op.origin || null,
+    passed: Boolean(op.passed),
+    message: op.message || "",
+    error: op.error || null,
+  };
+}
+
+/** JSON 放进 <script> 前转义 <、U+2028、U+2029，避免提前闭合标签或破坏解析。 */
+function serializeData(data) {
+  return JSON.stringify(data)
+    .replace(/</g, "\\u003c")
+    .replace(/\u2028/g, "\\u2028")
+    .replace(/\u2029/g, "\\u2029");
 }
 
 export async function writeReport({ flow, steps, summary, generatedAt = new Date(), templatePath }) {

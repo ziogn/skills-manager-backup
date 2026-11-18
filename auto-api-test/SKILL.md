@@ -1,6 +1,6 @@
 ---
 name: auto-api-test
-description: 把 Markdown 写的接口测试流程解析并执行成可归档的 HTML 响应报告：支持接口集合（一份文档一个接口，流程引用并叠加断言）、run --check 静态校验、run 真实发请求、results 查看历史报告；当用户要求「按 Markdown 跑接口测试」「生成接口响应报告」「回归接口流程」「沉淀接口文档」时使用。
+description: 把 Markdown 写的接口测试流程解析并执行成可归档的 HTML 响应报告：支持接口集合（一份文档一个接口，流程引用并叠加断言）、run --check 静态校验、run 真实发请求、results 查看/清理历史报告、report 直接读报告断言明细；当用户要求「按 Markdown 跑接口测试」「生成接口响应报告」「回归接口流程」「沉淀接口文档」时使用。
 ---
 
 # auto-api-test：Markdown 接口测试 → HTML 响应报告
@@ -26,17 +26,18 @@ description: 把 Markdown 写的接口测试流程解析并执行成可归档的
 4. **写公共参数文件**：文件名可自定义（`param.json`、`params.json` 都行），放在流程 Markdown 同级目录，用 `> ./param.json` 引用。后置操作会写入的键（如 `token`）先放占位值，不要提交真实凭据。
 5. **手写流程 Markdown**：一级标题与文件名同名；三个二级标题固定；接口步骤的四级标题按 `url`、`请求头参数`、`path 参数`、`query 参数`、`param 参数`、`请求体参数`、`断言`、`前置操作`、`后置操作` 顺序。复用登录态时，`## 前置条件` 写 `> ./owner-login.md`，后续步骤用 `{cashierToken}` 引用前置流程写入的公共参数，不要内联重复登录步骤，也不要把 token 明文写进请求头。
 6. **接口规格复用（接口集合）**：同一接口会在多个流程里出现时，先把它沉淀成接口文档——项目根目录 `.auto-api-test/config.json` 用 `apiPath` 声明文档目录，`node scripts/auto-api-test.mjs new-doc <名称> [接口描述]` 生成 11 段骨架，按 `templates/api-doc.md` 填完。流程步骤只写 `> user-detail.md` 引用，再按需叠加 `#### 断言`/`#### 前置操作`/`#### 后置操作`；参数段可按参数名覆盖文档里的同名行（见「接口集合」）。引用文档的步骤不能再写 `url`。接口变更只改文档一处。
-7. **静态校验**：`node scripts/auto-api-test.mjs run <path> --check`，退出码 0 再发真实请求。注意 `--check` 只做解析与公共参数读取，不检查「GET 带请求体」这类运行期约束——它通过不代表能跑通。
+7. **静态校验**：`node scripts/auto-api-test.mjs run <path> --check`，退出码 0 再发真实请求。注意 `--check` 只做解析与公共参数读取，不检查「GET 带请求体」这类运行期约束——它通过不代表能跑通。输出里的「提示：」是断言写法告警（如 `.size` 恒真），不阻断运行，但应改掉再跑。
 8. **只跑一次真实请求**：`node scripts/auto-api-test.mjs run <path>`；需要把 `=> param.xxx` 落盘时加 `--persist-params`（默认不加，避免真实 token 落盘）。每次 run 都会新增一份 HTML，不要为了看结果重复跑。
-9. **核对结果**：用 `results <path>` 列出报告，再从 HTML 里提取断言与响应文本核对；`--json` 的 `summary` 与 `steps` 也能直接看通过数。断言条数要与流程里写的一致，防止 `.size` 这类空过。
-10. **清理旧报告**：删公共参数、改流程、复跑验证都会新增 HTML；跑完删掉多余报告，只留最新一份。
+9. **核对结果**：用 `report <path>` 直接读最新报告，输出步骤、断言通过数与失败断言/响应体，不必打开 HTML；`report <path> --json` 拿结构化数据，`--assertions`/`--body`/`--full` 展开全部断言/响应体/不截断。断言条数要与流程里写的一致，防止 `.size` 这类空过。
+10. **清理旧报告**：删公共参数、改流程、复跑验证都会新增 HTML；跑完用 `results <path> --prune` 只留最新一份（`--keep N` 指定份数，`--keep 0` 清空）。
 11. **交付说明**：给出报告路径、通过数；有偏差时给出实测证据与代码依据；不要静默改写用户给的方法/字段。
 
 ## 交付前自检
 
 - [ ] 流程文件不是 `new` 生成的「待补充接口」骨架，请求头/请求体/断言/后置操作四段齐全。
 - [ ] 新建流程交付时，`param.json` 的 `token` 是占位值，不是真实 JWT（用户要求回写时除外）。
-- [ ] 只真实 run 了一次，`response/` 只新增一份报告。
+- [ ] 只真实 run 了一次，`response/` 只新增一份报告；交付前用 `results <path> --prune` 清掉旧报告。
+- [ ] 用 `report <path>` 核对过断言通过数（不是只看步骤状态）。
 - [ ] 报告路径、通过数、偏差证据都写进回复。
 
 ## 快速开始
@@ -50,6 +51,12 @@ node scripts/auto-api-test.mjs run examples/user-flow.md
 
 # 3. 查看历史结果
 node scripts/auto-api-test.mjs results examples/user-flow.md
+
+# 4. 直接读最新报告的断言明细（不必打开 HTML）
+node scripts/auto-api-test.mjs report examples/user-flow.md
+
+# 5. 只保留最新一份报告
+node scripts/auto-api-test.mjs results examples/user-flow.md --prune
 ```
 
 脚本零第三方依赖，Node.js ≥ 18.17（内置 fetch）。依赖声明见 `scripts/package.json`。
@@ -62,8 +69,8 @@ auto-api-test/
 ├── .auto-api-test/
 │   └── config.json            # 接口集合配置：apiPath 指向接口文档目录
 ├── scripts/
-│   ├── auto-api-test.mjs      # CLI：new / new-doc / run / results
-│   ├── lib/                   # parser / dsl / runner / report / scaffold / results / config
+│   ├── auto-api-test.mjs      # CLI：new / new-doc / run / results / report
+│   ├── lib/                   # parser / dsl / runner / report / inspect / scaffold / results / config
 │   ├── package.json           # 依赖声明（无第三方依赖）
 │   └── README.md              # 脚本细节、模板占位符、扩展说明
 ├── templates/
@@ -159,7 +166,7 @@ auto-api-test/
 - 数组没有 `.size`：`response.body.data.records.size != 0` 恒为 `undefined != 0` → true，断言永远通过。改成 `.length != 0` 保留原意，不要为了通过删掉「数据非空」断言；并在流程文件顶部 HTML 注释或交付说明里写清原表达式为什么失效。
 - 19 位 Long 经 `JSON.parse` 会舍入（`2118170102206758914` → `2118170102206759000`），不要用 `response.body...staffId` 比较或回传；用 `response.rawBody` 正则取原样数字，例如 `{1.response.rawBody.match(/"staffId":(2118170102206758914)/)[1]}`。
 - 正则量词 `{n}` 这类字母开头的花括号会被当成变量（如 `{n}` 报「未定义」）；纯数字量词 `{19}` 会原样保留，不会被替换。用 `\d+` 或写死数字。
-- 断言写完后核对报告里的断言条数与通过数；`--json` 只给步骤状态，断言明细在 HTML。
+- 断言写完后用 `report <path>` 核对断言条数与通过数；`run --json` 的 `steps[].assertions` 与 `summary.assertions` 也带明细，不必打开 HTML。
 
 ### 前置操作 / 后置操作
 
@@ -335,7 +342,8 @@ auto-api-test/
 - 每个接口步骤渲染成 `<details class="step step--passed|failed" id="step-N">`，标题行是 `<summary class="step-header">`：状态徽标、`章节 序号. 名称`、方法、URL、耗时。点击标题行展开/收起。
 - 通过步骤默认收起，失败步骤带 `open` 默认展开；顶部工具栏有「全部展开 / 全部收起」，打印前自动全部展开、打印后恢复。
 - 改样式只改 `templates/response.html`（`.step`、`.step-header`、`.toolbar` 与末尾脚本）；改步骤结构要同步 `scripts/lib/report.mjs` 的 `renderStep`，`<details>` 与 `<summary>` 必须成对，`{{STEPS}}` 占位符契约不变。
-- 验证：跑 `examples/user-flow.md` 后打开报告，5 个步骤都能折叠；故意让一步失败，该步骤默认展开。
+- 报告末尾内嵌一份结构化数据：`<script type="application/json" id="auto-api-test-data">{{DATA}}</script>`，由 `report` 子命令读取；改报告字段时同步 `scripts/lib/report.mjs` 的 `buildReportData` 与 `scripts/lib/inspect.mjs`。`{{DATA}}` 占位符契约不变，旧报告没有它时 `report` 退回读 meta 标签并提示重新 run。
+- 验证：跑 `examples/user-flow.md` 后打开报告，5 个步骤都能折叠；故意让一步失败，该步骤默认展开；`report examples/user-flow.md` 能列出断言通过数。
 
 ## 脚本用法
 
@@ -345,6 +353,8 @@ node scripts/auto-api-test.mjs new-doc <path> [接口描述] [--force]
 node scripts/auto-api-test.mjs run <path> [--timeout <ms>] [--json] [--persist-params]
 node scripts/auto-api-test.mjs run <path> --check
 node scripts/auto-api-test.mjs results <path> [--json]
+node scripts/auto-api-test.mjs results <path> --prune [--keep <n>]
+node scripts/auto-api-test.mjs report <path> [--file <报告>] [--assertions] [--body] [--full] [--json]
 ```
 
 ### new [path] [流程描述]
@@ -381,6 +391,8 @@ node scripts/auto-api-test.mjs results <path> [--json]
 
 解析并执行，结果写入同级 `response/`。`--timeout` 默认 30000 ms；`--check` 只做静态校验不发请求；`--json` 输出机器可读摘要（`--check` 也可与 `--json` 组合，输出 `{ok, file, steps, ...}`）；`--persist-params` 把本次 `=> param.xxx` 赋值回写到公共参数 JSON 文件（默认不回写，`param` 只存在于内存）。
 
+文本输出每步带「（断言 p/t）」，失败断言与失败操作各占一行，末尾汇总「断言：p/t 通过」；`--json` 的 `summary.assertions` 给总数，`steps[].assertions`、`steps[].failedOps`、`steps[].responseCode` 给明细。`--check` 的 `warnings` 列出断言写法告警（如 `.size` 恒真），文本输出以「提示：」开头，不阻断运行。
+
 `--check` 只解析章节、表格、DSL 与公共参数文件，不检查方法/请求体冲突；`GET`/`HEAD` 带请求体在真实 run 时才会报 `GET 请求不能带请求体参数，请在 url 段首显式声明方法`，退出码 1。 用户说「`--check` 报了这个错」时，先按用户命令跑一遍确认；`--check` 通过就再 run 一次拿真实报错与退出码，不要编造 `--check` 的输出。
 
 退出码：`0` 全部通过；`1` 有步骤失败；`2` 用法/解析/配置错误。
@@ -388,6 +400,17 @@ node scripts/auto-api-test.mjs results <path> [--json]
 ### results [path]
 
 列出该 Markdown 文件在 `response/` 下的全部 HTML 报告（按时间倒序），显示文件名、生成时间、状态、断言通过数、大小。`--json` 输出机器可读列表。
+
+`--prune` 删除旧报告，默认只保留最新 1 份；`--keep <n>` 指定保留份数（`0` 清空）。只删该流程同名前缀的报告，不动其他文件；`--keep` 必须与 `--prune` 同用，否则退出码 2。
+
+### report [path]
+
+读取 HTML 报告里内嵌的结构化数据，打印流程、生成时间、结果、断言通过数与每个步骤的断言明细，不必打开 HTML。`path` 可以是 Markdown 文件（读同级 `response/` 下最新报告）、`.html` 报告路径，或配合 `--file <文件名|路径>` 指定某一份。
+
+- 默认只展开失败断言、失败操作与失败步骤的响应体；`--assertions` 展开全部断言，`--body` 展开全部响应体，`--full` 不截断响应体（默认 600 字符）。
+- `--json` 输出报告内嵌的完整数据（`flow`、`summary`、`steps[].assertions` 等）。
+- 退出码：报告全部通过为 `0`，存在失败步骤为 `1`，报告不存在/无法解析为 `2`。
+- 旧版本生成的报告没有内嵌数据，会退回读 meta 标签并提示重新 run。
 
 ## 执行语义
 
@@ -407,8 +430,9 @@ node scripts/auto-api-test.mjs results <path> [--json]
 - 目录：Markdown 文件同级的 `response/`（不存在时自动创建）。
 - 文件名：`{测试文件名}-{yyyyMMddHHmmss}.html`，例如 `user-flow-20261109033212.html`。
 - 每次 `run` 都会新增一份报告；同一秒内重复运行会追加 `-2`、`-3` 后缀，不覆盖历史结果。
-- 删公共参数、改流程、复跑验证都会多出一份报告：跑完用 `results <path>` 或 `ls response/` 确认，删掉多余报告只留最新一份。
+- 删公共参数、改流程、复跑验证都会多出一份报告：跑完用 `results <path> --prune` 只留最新一份，或 `--keep N` 保留多份。
 - 报告里的步骤默认折叠（失败步骤展开），顶部可一键全部展开/收起；打印时自动展开。
+- 报告末尾内嵌 `<script type="application/json" id="auto-api-test-data">` 结构化数据，`report` 子命令直接读它；HTML 样式改动不影响读取。
 - HTML 模板：`templates/response.html`，渲染流程标题、每个接口的请求参数、响应头、响应体、断言与前置/后置操作结果。模板占位符见 `scripts/README.md`。
 
 ## 维护本 skill
@@ -416,7 +440,8 @@ node scripts/auto-api-test.mjs results <path> [--json]
 - 改 `SKILL.md` 或 `scripts/README.md` 前先 read 该文件；是否报 `file has not been read` 取决于所用编辑工具。
 - 改完同步：`SKILL.md` 的命令表、`scripts/README.md` 的命令表与模块表。
 - 改报告步骤结构：`templates/response.html` 与 `scripts/lib/report.mjs` 的 `renderStep` 同步改，`<details>`/`<summary>` 成对；`{{STEPS}}` 占位符契约不变。
-- 改完先用 `examples/mock-server.mjs` + `examples/user-flow.md` 回归（应 5/5 通过），再跑真实流程。
+- 改报告数据字段：`scripts/lib/report.mjs` 的 `buildReportData` 与 `scripts/lib/inspect.mjs` 的 `formatReportText` 同步改；`{{DATA}}` 占位符契约不变。
+- 改完先用 `examples/mock-server.mjs` + `examples/user-flow.md` 回归（应 5/5 通过），再跑 `node --test scripts/test/regression.test.mjs`，最后跑真实流程。
 
 ## 常见错误
 
@@ -437,6 +462,9 @@ node scripts/auto-api-test.mjs results <path> [--json]
 | 用户说「xxx 没写入 param.json」 | 先按「排查：xxx 没写入 param.json」判断是脚本不回写还是流程写错，别直接改流程 |
 | 输出「公共参数未回写」 | 后置赋值没成功（表达式报错或求值为 undefined），不是开关没生效；看报告里该后置操作的错误 |
 | 断言全过但结果明显不对 | 检查 `.size`（数组没有该属性，断言恒真）、19 位 Long 精度、正则 `{n}` 量词；见「断言空过与精度」 |
+| 提示：断言「…」使用了 .size | `--check` 的写法告警：数组没有 `.size`，断言可能恒真；改成 `.length` 后重跑 |
+| report 报告不存在 | 先 `run` 生成报告，或用 `--file` 指定 `response/` 下的文件名 |
+| 报告由旧版本生成 | 旧报告没有内嵌数据，只能读 meta 摘要；重新 `run` 生成新报告 |
 | 用户说「删掉没用的公共参数」 | 先 grep `{x}`、`param.x`、`=> param.x` 三种引用，再删键并同步改流程；只删 param.json 会「未定义」或被 `--persist-params` 写回 |
 | edit 报 file has not been read | 先 read 该文件再改；该报错取决于编辑工具，不是通用规则；改完同步命令表 |
 
@@ -448,7 +476,9 @@ node scripts/auto-api-test.mjs results <path> [--json]
 - [ ] `examples/response/` 下生成 `user-flow-{yyyyMMddHHmmss}.html`。
 - [ ] 报告包含流程标题、请求参数、响应头、响应体。
 - [ ] 报告里每个步骤是 `<details class="step">`，点击标题可展开/收起；失败步骤默认展开；「全部展开/全部收起」可用。
-- [ ] `results examples/user-flow.md` 能列出该报告。
+- [ ] `results examples/user-flow.md` 能列出该报告；`results examples/user-flow.md --prune` 只保留最新一份。
+- [ ] `report examples/user-flow.md` 输出 5 个步骤与「断言：14/14 通过」，退出码 0。
+- [ ] `node --test scripts/test/regression.test.mjs` 全部通过。
 - [ ] `run examples/user-flow.md --persist-params` 输出「公共参数已回写」并列出 `token`、`lastOrderId`；验证完把 `examples/params.json` 恢复原样。
 - [ ] 缺章节、缺接口、未定义变量、序号错误都能给出带行号的明确报错。
 - [ ] GET 带请求体的流程：`--check` 退出码 0，真实 run 退出码 1 并给出上述报错文案。
