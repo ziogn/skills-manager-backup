@@ -9,6 +9,7 @@ import { parseApiDoc, parseTestFile, TestFileError } from "../lib/parser.mjs";
 import { resolveTemplate } from "../lib/dsl.mjs";
 import { findApiConfig, requireApiConfig, resolveDocPath } from "../lib/config.mjs";
 import { mergeStepWithDoc, runTestFile } from "../lib/runner.mjs";
+import { renderReport } from "../lib/report.mjs";
 
 const CLI = fileURLToPath(new URL("../auto-api-test.mjs", import.meta.url));
 const FENCE = "```";
@@ -452,5 +453,267 @@ test("--check 校验 file 类型参数指向的文件是否存在", async () => 
   assert.equal(missing.status, 2);
   assert.match(missing.stderr, /param 参数「avatar」的文件不存在/);
   await fs.rm(root, { recursive: true, force: true });
+});
+
+
+function overrideDocText({ headers = "无", form = "无", body = "无" } = {}) {
+  return `# 创建订单
+
+## url
+
+POST {baseUrl}/api/orders
+
+## 请求头参数
+
+${headers}
+
+## path 参数
+
+无
+
+## query 参数
+
+无
+
+## param 参数
+
+${form}
+
+## 请求体参数
+
+${body}
+
+## 响应体结构
+
+${PARAM_HEADER}
+| code | integer | 是 | 业务码 | 0 |
+
+## 响应体示例
+
+${FENCE}json
+{ "code": 0 }
+${FENCE}
+
+## 断言
+
+1. assert response.code == 200, ok
+
+## 前置操作
+
+无
+
+## 后置操作
+
+无
+`;
+}
+
+function overrideFlowText(section) {
+  return `# override-flow
+
+## 公共参数声明
+
+> ./params.json
+
+## 前置条件
+
+无
+
+## 测试流程
+
+### 1. 创建订单
+
+> order.md
+
+${section}
+
+#### 断言
+
+1. assert response.code == 200, ok
+`;
+}
+
+async function makeOverrideProject({ doc, section, params = {} }) {
+  const root = await makeTempProject();
+  await fs.mkdir(path.join(root, ".auto-api-test"), { recursive: true });
+  await fs.writeFile(
+    path.join(root, ".auto-api-test", "config.json"),
+    JSON.stringify({ apiPath: "docs" }),
+  );
+  await fs.mkdir(path.join(root, "docs"), { recursive: true });
+  await fs.writeFile(path.join(root, "docs", "order.md"), overrideDocText(doc));
+  await fs.writeFile(
+    path.join(root, "params.json"),
+    JSON.stringify({ baseUrl: "http://127.0.0.1:1", ...params }),
+  );
+  const flowPath = path.join(root, "override-flow.md");
+  await fs.writeFile(flowPath, overrideFlowText(section));
+  return { root, flowPath };
+}
+
+function captureFetch(calls) {
+  return async (url, init) => {
+    calls.push({ url, init });
+    return new Response(JSON.stringify({ code: 0 }), {
+      status: 200,
+      headers: { "content-type": "application/json" },
+    });
+  };
+}
+
+test("引用文档的步骤按参数名覆盖同名参数，文档独有行保留", async () => {
+  const docBody = `${PARAM_HEADER}
+| userId | integer | 是 | 下单用户 ID | 1 |
+| amount | number | 是 | 金额 | 30 |
+| remark | string | 否 | 备注 | {remark} |`;
+  const section = `#### 请求体参数
+
+${PARAM_HEADER}
+| userId | integer | 是 | 下单用户 ID | {userId} |`;
+  const { root, flowPath } = await makeOverrideProject({
+    doc: { body: docBody },
+    section,
+    params: { userId: 7, remark: "覆盖示例" },
+  });
+  const calls = [];
+  const result = await runTestFile(flowPath, { fetchImpl: captureFetch(calls), cwd: root });
+  assert.equal(result.steps[0].status, "passed");
+  const body = JSON.parse(calls[0].init.body);
+  assert.equal(body.userId, 7);
+  assert.equal(body.amount, 30);
+  assert.equal(body.remark, "覆盖示例");
+  assert.deepEqual(result.steps[0].overrides.replaced, ["userId"]);
+  assert.deepEqual(result.steps[0].overrides.added, []);
+  assert.equal(result.steps[0].overrides.total, 1);
+  await fs.rm(root, { recursive: true, force: true });
+});
+
+test("覆盖段里文档没有的参数名按新增追加", async () => {
+  const docBody = `${PARAM_HEADER}
+| userId | integer | 是 | 下单用户 ID | 1 |`;
+  const section = `#### 请求体参数
+
+${PARAM_HEADER}
+| userId | integer | 是 | 下单用户 ID | {userId} |
+| channel | string | 否 | 渠道 | web |`;
+  const { root, flowPath } = await makeOverrideProject({
+    doc: { body: docBody },
+    section,
+    params: { userId: 7 },
+  });
+  const calls = [];
+  const result = await runTestFile(flowPath, { fetchImpl: captureFetch(calls), cwd: root });
+  assert.equal(result.steps[0].status, "passed");
+  const body = JSON.parse(calls[0].init.body);
+  assert.equal(body.channel, "web");
+  assert.deepEqual(result.steps[0].overrides.added, ["channel"]);
+  assert.equal(result.steps[0].overrides.total, 2);
+  await fs.rm(root, { recursive: true, force: true });
+});
+
+test("覆盖段写「无」表示不覆盖，保持文档原样", async () => {
+  const docBody = `${PARAM_HEADER}
+| userId | integer | 是 | 下单用户 ID | 1 |`;
+  const { root, flowPath } = await makeOverrideProject({
+    doc: { body: docBody },
+    section: "#### 请求体参数\n\n无",
+  });
+  const calls = [];
+  const result = await runTestFile(flowPath, { fetchImpl: captureFetch(calls), cwd: root });
+  assert.equal(result.steps[0].status, "passed");
+  assert.equal(JSON.parse(calls[0].init.body).userId, 1);
+  assert.equal(result.steps[0].overrides, null);
+  await fs.rm(root, { recursive: true, force: true });
+});
+
+test("覆盖行的 file 路径按声明该行的流程文件解析", async () => {
+  const doc = {
+    headers: `${PARAM_HEADER}
+| Content-Type | string | 是 | 编码 | multipart/form-data |`,
+    form: `${PARAM_HEADER}
+| avatar | file | 是 | 头像 | ./doc-fixture.txt |`,
+  };
+  const section = `#### param 参数
+
+${PARAM_HEADER}
+| avatar | file | 是 | 头像 | ./flow-fixture.txt |`;
+  const { root, flowPath } = await makeOverrideProject({ doc, section });
+  await fs.writeFile(path.join(root, "docs", "doc-fixture.txt"), "doc");
+  await fs.writeFile(path.join(root, "flow-fixture.txt"), "flow");
+  const calls = [];
+  const result = await runTestFile(flowPath, { fetchImpl: captureFetch(calls), cwd: root });
+  assert.equal(result.steps[0].status, "passed");
+  const file = calls[0].init.body.get("avatar");
+  assert.equal(file.name, "flow-fixture.txt");
+  assert.equal(await file.text(), "flow");
+  await fs.rm(root, { recursive: true, force: true });
+});
+
+test("--check 校验覆盖段的 file 路径，缺失时退出 2", async () => {
+  const doc = {
+    headers: `${PARAM_HEADER}
+| Content-Type | string | 是 | 编码 | multipart/form-data |`,
+    form: `${PARAM_HEADER}
+| avatar | file | 是 | 头像 | ./doc-fixture.txt |`,
+  };
+  const section = `#### param 参数
+
+${PARAM_HEADER}
+| avatar | file | 是 | 头像 | ./missing.txt |`;
+  const { root, flowPath } = await makeOverrideProject({ doc, section });
+  await fs.writeFile(path.join(root, "docs", "doc-fixture.txt"), "doc");
+  const result = spawnSync(process.execPath, [CLI, "run", flowPath, "--check"], {
+    cwd: root,
+    encoding: "utf8",
+  });
+  assert.equal(result.status, 2);
+  assert.match(result.stderr, /param 参数「avatar」的文件不存在/);
+  await fs.rm(root, { recursive: true, force: true });
+});
+
+test("报告标出被覆盖的参数", async () => {
+  const html = await renderReport({
+    flow: { ast: { title: "覆盖示例" }, absPath: "/tmp/override-flow.md" },
+    steps: [
+      {
+        section: "测试流程",
+        number: 1,
+        name: "创建订单",
+        status: "passed",
+        method: "POST",
+        url: "http://127.0.0.1:1/api/orders",
+        durationMs: 1,
+        doc: { path: "/tmp/order.md", title: "创建订单" },
+        overrides: {
+          total: 1,
+          replaced: ["userId"],
+          added: [],
+          sections: {
+            headers: { replaced: [], added: [] },
+            pathParams: { replaced: [], added: [] },
+            query: { replaced: [], added: [] },
+            form: { replaced: [], added: [] },
+            body: { replaced: ["userId"], added: [] },
+          },
+        },
+        request: {
+          method: "POST",
+          url: "http://127.0.0.1:1/api/orders",
+          headers: {},
+          path: {},
+          query: {},
+          body: { userId: 7 },
+          bodyType: "json",
+          bodyText: '{"userId":7}',
+        },
+        response: { code: 200, statusText: "OK", durationMs: 1, headers: {}, body: { code: 0 } },
+        assertions: [],
+      },
+    ],
+    summary: { total: 1, passed: 1, failed: 0, durationMs: 1 },
+  });
+  assert.match(html, /override-ref/);
+  assert.match(html, /覆盖 1 项/);
+  assert.match(html, /覆盖参数：userId（覆盖）/);
 });
 

@@ -114,6 +114,12 @@ function renderStep(step, index) {
       `<span class="doc-ref" title="${esc(step.doc.path)}">文档：${esc(step.doc.title)}</span>`,
     );
   }
+  if (step.overrides && step.overrides.total > 0) {
+    const names = [...step.overrides.replaced, ...step.overrides.added];
+    parts.push(
+      `<span class="override-ref" title="覆盖参数：${esc(names.join("、"))}">覆盖 ${step.overrides.total} 项</span>`,
+    );
+  }
   parts.push(`<span class="method method--${method.toLowerCase()}">${esc(method)}</span>`);
   if (step.methodInferred) {
     parts.push('<span class="inferred" title="url 段首未声明方法，按是否有请求体推断">推断</span>');
@@ -122,7 +128,7 @@ function renderStep(step, index) {
   parts.push(`<span class="step-duration">${esc(step.durationMs)} ms</span>`);
   parts.push("</summary>");
   parts.push('<div class="step-body">');
-  parts.push(renderRequest(step.request));
+  parts.push(renderRequest(step.request, step.overrides));
   parts.push(renderResponse(step.response));
   parts.push(renderAssertions(step.assertions));
   parts.push(renderOps("前置操作", step.preOps));
@@ -134,7 +140,7 @@ function renderStep(step, index) {
   return parts.join("\n");
 }
 
-function renderRequest(request) {
+function renderRequest(request, overrides) {
   if (!request) {
     return '<section class="block"><h3>请求参数</h3><p class="muted">未发送请求（步骤在组装请求阶段终止）。</p></section>';
   }
@@ -152,11 +158,14 @@ function renderRequest(request) {
         : request.bodyType === "multipart"
           ? renderMultipartBody(request)
           : JSON.stringify(request.body, null, 2);
+  const isForm = request.bodyType === "urlencoded" || request.bodyType === "multipart";
+  const bodyMarks = overrideMarks(overrides, isForm ? "form" : "body");
+  const bodyNote = renderOverrideNote(bodyMarks);
   const blocks = [
-    renderKvTable("请求头", request.headers),
-    renderKvTable("path 参数", request.path),
-    renderKvTable("query 参数", request.query),
-    `<div class="param-block"><h4>${esc(bodyLabel)}</h4>${
+    renderKvTable("请求头", request.headers, overrideMarks(overrides, "headers")),
+    renderKvTable("path 参数", request.path, overrideMarks(overrides, "pathParams")),
+    renderKvTable("query 参数", request.query, overrideMarks(overrides, "query")),
+    `<div class="param-block"><h4>${esc(bodyLabel)}</h4>${bodyNote}${
       bodyText == null ? '<p class="muted">无</p>' : `<pre class="code">${esc(bodyText)}</pre>`
     }</div>`,
   ];
@@ -201,18 +210,18 @@ function renderResponse(response) {
   </section>`;
 }
 
-function renderKvTable(title, object) {
+function renderKvTable(title, object, marks) {
   const entries = Object.entries(object || {});
   if (entries.length === 0) {
     return `<div class="param-block"><h4>${esc(title)}</h4><p class="muted">无</p></div>`;
   }
   const rows = entries
-    .map(
-      ([key, value]) =>
-        `<tr><td><code>${esc(key)}</code></td><td>${esc(
-          typeof value === "string" ? value : JSON.stringify(value),
-        )}</td></tr>`,
-    )
+    .map(([key, value]) => {
+      const mark = marks && marks.get(key);
+      return `<tr><td><code>${esc(key)}</code>${mark ? overrideBadge(mark) : ""}</td><td>${esc(
+        typeof value === "string" ? value : JSON.stringify(value),
+      )}</td></tr>`;
+    })
     .join("");
   return `<div class="param-block"><h4>${esc(
     title,
@@ -249,6 +258,30 @@ function renderOps(title, ops) {
     )
     .join("");
   return `<section class="block"><h3>${esc(title)}</h3><ul class="checks">${items}</ul></section>`;
+}
+
+/** 覆盖标记：参数名 -> "replace"（覆盖文档行）| "add"（流程新增）。 */
+function overrideMarks(overrides, section) {
+  const marks = new Map();
+  const info = overrides && overrides.sections ? overrides.sections[section] : null;
+  if (!info) return marks;
+  for (const name of info.replaced) marks.set(name, "replace");
+  for (const name of info.added) marks.set(name, "add");
+  return marks;
+}
+
+function overrideBadge(kind) {
+  return kind === "add"
+    ? '<span class="origin origin--add">新增</span>'
+    : '<span class="origin origin--override">覆盖</span>';
+}
+
+function renderOverrideNote(marks) {
+  if (!marks || marks.size === 0) return "";
+  const items = [...marks.entries()].map(
+    ([name, kind]) => `${esc(name)}（${kind === "add" ? "新增" : "覆盖"}）`,
+  );
+  return `<p class="override-note">覆盖参数：${items.join("、")}</p>`;
 }
 
 function originBadge(origin) {

@@ -124,6 +124,7 @@ async function cmdRun(args) {
               preconditionFiles: preRefs,
               apiDocs: result.docs.length,
               uploads: result.uploads.length,
+              overrides: result.overrides,
               params: result.paramsPath,
             },
             null,
@@ -137,6 +138,7 @@ async function cmdRun(args) {
       if (preRefs > 0) console.log(`前置流程：${preRefs} 个文件引用`);
       if (result.docs.length > 0) console.log(`接口文档：${result.docs.length} 个引用`);
       if (result.uploads.length > 0) console.log(`上传文件：${result.uploads.length} 个`);
+      if (result.overrides > 0) console.log(`覆盖参数：${result.overrides} 项`);
       console.log(`公共参数：${result.paramsPath}`);
       return 0;
     } catch (err) {

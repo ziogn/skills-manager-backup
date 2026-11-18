@@ -28,6 +28,7 @@ export const STEP_SECTION_NAMES = [
   "请求头参数",
   "path 参数",
   "query 参数",
+  "param 参数",
   "请求体参数",
   "断言",
   "前置操作",
@@ -51,6 +52,15 @@ export const API_DOC_SECTION_NAMES = [
 /** 引用接口文档的步骤里，允许叠加的段（其余接口段以文档为准）。 */
 export const DOC_OVERLAY_SECTION_NAMES = ["断言", "前置操作", "后置操作"];
 
+/** 引用接口文档的步骤里，允许按参数名覆盖文档的段；`url` 不在其中，只能来自文档。 */
+export const DOC_OVERRIDE_SECTION_NAMES = [
+  "请求头参数",
+  "path 参数",
+  "query 参数",
+  "param 参数",
+  "请求体参数",
+];
+
 export const PARAM_TABLE_HEADER = ["参数名", "参数类型", "是否必填", "参数描述", "参数示例"];
 
 const STEP_SECTION_ALIASES = new Map([
@@ -58,6 +68,7 @@ const STEP_SECTION_ALIASES = new Map([
   ["请求头参数", "请求头参数"],
   ["path参数", "path 参数"],
   ["query参数", "query 参数"],
+  ["param参数", "param 参数"],
   ["请求体参数", "请求体参数"],
   ["断言", "断言"],
   ["前置操作", "前置操作"],
@@ -430,9 +441,13 @@ function parseStep(node, expectedNumber, lines, file, sectionLabel) {
         { file, line: child.line },
       );
     }
-    if (docRef && !DOC_OVERLAY_SECTION_NAMES.includes(canonical)) {
+    if (
+      docRef &&
+      !DOC_OVERLAY_SECTION_NAMES.includes(canonical) &&
+      !DOC_OVERRIDE_SECTION_NAMES.includes(canonical)
+    ) {
       throw new TestFileError(
-        `引用接口文档的步骤不能再声明「${canonical}」：接口规格以文档为准，流程里只能叠加「${DOC_OVERLAY_SECTION_NAMES.join("」「")}」`,
+        "引用接口文档的步骤不能再声明「url」：url 只能来自文档；其余参数段可按参数名覆盖，断言/前置操作/后置操作可叠加",
         { file, line: child.line },
       );
     }
@@ -459,6 +474,23 @@ function parseStep(node, expectedNumber, lines, file, sectionLabel) {
     }
   }
 
+  // 引用文档的步骤：参数段按参数名覆盖文档里的同名行，行内 file 指向流程文件。
+  const overrides = docRef
+    ? {
+        headers: parseParamTable(sections.get("请求头参数"), lines, file, "请求头参数"),
+        pathParams: parseParamTable(sections.get("path 参数"), lines, file, "path 参数"),
+        query: parseParamTable(sections.get("query 参数"), lines, file, "query 参数"),
+        form: parseParamTable(sections.get("param 参数"), lines, file, "param 参数"),
+        body: parseParamTable(sections.get("请求体参数"), lines, file, "请求体参数"),
+      }
+    : null;
+  if (overrides && overrides.form.length > 0 && overrides.body.length > 0) {
+    throw new TestFileError(
+      "覆盖段「param 参数」与「请求体参数」不能同时使用：param 参数按表单发送，请求体参数按 JSON 发送",
+      { file, line: sections.get("请求体参数").line },
+    );
+  }
+
   return {
     number,
     name,
@@ -469,7 +501,9 @@ function parseStep(node, expectedNumber, lines, file, sectionLabel) {
     headers: docRef ? [] : parseParamTable(sections.get("请求头参数"), lines, file, "请求头参数"),
     pathParams: docRef ? [] : parseParamTable(sections.get("path 参数"), lines, file, "path 参数"),
     query: docRef ? [] : parseParamTable(sections.get("query 参数"), lines, file, "query 参数"),
+    form: docRef ? [] : parseParamTable(sections.get("param 参数"), lines, file, "param 参数"),
     body: docRef ? [] : parseParamTable(sections.get("请求体参数"), lines, file, "请求体参数"),
+    overrides,
     assertions: sections.has("断言") ? parseAssertions(sections.get("断言"), lines, file) : [],
     preOps: sections.has("前置操作") ? parseOps(sections.get("前置操作"), lines, file, "前置操作") : [],
     postOps: sections.has("后置操作") ? parseOps(sections.get("后置操作"), lines, file, "后置操作") : [],

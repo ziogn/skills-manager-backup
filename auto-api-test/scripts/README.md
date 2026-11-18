@@ -71,7 +71,8 @@ node scripts/auto-api-test.mjs results <path> [--json]
 - 上传文件：`param 参数` 里参数类型写 `file`（别名 `文件`/`upload`/`binary`），参数示例写文件路径，相对声明该行的 Markdown 文件解析；未声明 `Content-Type` 但含 `file` 参数时自动按 multipart 发送，multipart 时脚本会删掉手写的 `Content-Type` 交给 fetch 生成 boundary。
 - `--check` 会校验 `file` 参数指向的文件存在（缺失退出码 2），并输出「上传文件：N 个」；编码冲突属运行期约束，`--check` 不拦。
 - 引用：流程步骤写 `> user-detail.md`；`./`、`../` 相对流程文件，其余相对 `apiPath`，绝对路径原样。
-- 叠加：接口规格全取文档；断言与前后置操作按「文档在前、流程在后」拼接，报告里带来源徽标。
+- 叠加：接口规格取自文档；断言与前后置操作按「文档在前、流程在后」拼接，报告里带来源徽标。
+- 覆盖：引用文档的步骤可写 `请求头参数`、`path 参数`、`query 参数`、`param 参数`、`请求体参数`，按参数名整行替换文档同名行；文档独有行保留，流程新增参数追加，写 `无` 表示不覆盖。覆盖行的 `{变量}` 与 `file` 路径按流程文件解析，`--check` 一并校验并输出「覆盖参数：N 项」。
 - 实现：`lib/config.mjs` 负责配置与路径，`lib/parser.mjs` 的 `parseApiDoc` 负责文档解析，`lib/runner.mjs` 的 `mergeStepWithDoc` 负责叠加。
 
 ## 回归
@@ -85,7 +86,7 @@ node scripts/auto-api-test.mjs run examples/api-flow.md
 node --test scripts/test/regression.test.mjs
 ```
 
-`--persist-params` 会把 `token`、`lastOrderId` 写进 `examples/params.json`，验证完记得恢复原样。`api-flow.md` 覆盖接口文档引用、叠加与 multipart 上传（5/5 通过），回归用例覆盖文档解析、配置查找与 `--check` 报错。
+`--persist-params` 会把 `token`、`lastOrderId` 写进 `examples/params.json`，验证完记得恢复原样。`api-flow.md` 覆盖接口文档引用、叠加、参数覆盖与 multipart 上传（5/5 通过），回归用例覆盖文档解析、配置查找、参数覆盖与 `--check` 报错。
 
 ## 模块
 
