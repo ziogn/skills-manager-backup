@@ -4,7 +4,8 @@ import process from "node:process";
 import { runTestFile, checkTestFile, collectSteps, summarize, persistParams } from "./lib/runner.mjs";
 import { writeReport, VERSION } from "./lib/report.mjs";
 import { createFlow, createApiDoc } from "./lib/scaffold.mjs";
-import { listResults } from "./lib/results.mjs";
+import { listResults, pruneResults } from "./lib/results.mjs";
+import { loadReport, formatReportText, countAssertions } from "./lib/inspect.mjs";
 import { findApiConfig } from "./lib/config.mjs";
 import { TestFileError } from "./lib/parser.mjs";
 
@@ -16,12 +17,15 @@ const USAGE = `auto-api-test — 把 Markdown 接口测试流程跑成 HTML 响�
   node scripts/auto-api-test.mjs run <path> [--timeout <ms>] [--json] [--persist-params]
   node scripts/auto-api-test.mjs run <path> --check
   node scripts/auto-api-test.mjs results <path> [--json]
+  node scripts/auto-api-test.mjs results <path> --prune [--keep <n>]
+  node scripts/auto-api-test.mjs report <path> [--file <报告>] [--assertions] [--body] [--full] [--json]
 
 子命令：
   new      新增测试流程 Markdown 文件；流程描述按行写「1. 名称 方法 /路径」，用「前置: ./x.md」声明前置流程
   new-doc  新增接口文档 Markdown 文件；只写文件名时落到 .auto-api-test/config.json 的 apiPath 目录
   run      解析并执行测试流程，结果写入 Markdown 同级 response/ 目录
   results  列出该 Markdown 文件已有的全部响应结果
+  report   读取最新（或指定）HTML 报告，打印步骤、断言与响应摘要，不必打开 HTML
 
 选项：
   --timeout <ms>    单次请求超时，默认 30000
@@ -29,11 +33,27 @@ const USAGE = `auto-api-test — 把 Markdown 接口测试流程跑成 HTML 响�
   --json            输出机器可读 JSON
   --persist-params  把「=> param.xxx」写入的公共参数回写到 JSON 文件
   --force           new / new-doc 覆盖已存在文件
+  --prune           results 删除旧报告，默认只保留最新 1 份
+  --keep <n>        --prune 保留份数，0 表示全部删除
+  --file <报告>     report 指定报告文件名或路径，默认最新
+  --assertions      report 展开全部断言（默认只展开失败项）
+  --body            report 展开全部响应体（默认只展开失败步骤）
+  --full            report 不截断响应体
 
-退出码：0 成功；1 有步骤失败；2 用法/解析/配置错误`;
+退出码：0 成功；1 有步骤失败（report 读到失败报告同样返回 1）；2 用法/解析/配置错误`;
 
-const BOOLEAN_FLAGS = new Set(["force", "check", "json", "help", "persist-params"]);
-const VALUE_FLAGS = new Set(["timeout"]);
+const BOOLEAN_FLAGS = new Set([
+  "force",
+  "check",
+  "json",
+  "help",
+  "persist-params",
+  "prune",
+  "assertions",
+  "body",
+  "full",
+]);
+const VALUE_FLAGS = new Set(["timeout", "keep", "file"]);
 
 class UsageError extends Error {}
 
@@ -51,6 +71,7 @@ async function main(argv) {
   if (command === "new-doc") return cmdNewDoc(rest);
   if (command === "run") return cmdRun(rest);
   if (command === "results") return cmdResults(rest);
+  if (command === "report") return cmdReport(rest);
   throw new UsageError(`未知子命令：${command}`);
 }
 
@@ -126,6 +147,7 @@ async function cmdRun(args) {
               uploads: result.uploads.length,
               overrides: result.overrides,
               params: result.paramsPath,
+              warnings: result.warnings,
             },
             null,
             2,
@@ -140,6 +162,9 @@ async function cmdRun(args) {
       if (result.uploads.length > 0) console.log(`上传文件：${result.uploads.length} 个`);
       if (result.overrides > 0) console.log(`覆盖参数：${result.overrides} 项`);
       console.log(`公共参数：${result.paramsPath}`);
+      for (const warning of result.warnings) {
+        console.log(`提示：${warning.message}（${displayPath(warning.file)}:${warning.line}）`);
+      }
       return 0;
     } catch (err) {
       if (flags.json && err instanceof TestFileError) {
@@ -196,6 +221,24 @@ async function cmdRun(args) {
             status: step.status,
             durationMs: step.durationMs,
             error: step.error,
+            responseCode: step.response ? step.response.code : null,
+            assertions: (step.assertions || []).map((item) => ({
+              expr: item.expr,
+              message: item.message,
+              origin: item.origin || null,
+              passed: Boolean(item.passed),
+              error: item.error || null,
+            })),
+            failedOps: [...(step.preOps || []), ...(step.postOps || [])]
+              .filter((op) => !op.passed)
+              .map((op) => ({
+                number: op.number,
+                op: op.op,
+                source: op.source,
+                origin: op.origin || null,
+                message: op.message || "",
+                error: op.error || null,
+              })),
           })),
         },
         null,
@@ -206,10 +249,26 @@ async function cmdRun(args) {
     console.log(`流程：${flow.ast.title}`);
     console.log(`文件：${flow.absPath}`);
     console.log(`步骤：${summary.passed} 通过 / ${summary.failed} 失败 / 共 ${summary.total}`);
+    if (summary.assertions.total > 0) {
+      console.log(`断言：${summary.assertions.passed}/${summary.assertions.total} 通过`);
+    }
     console.log(`耗时：${summary.durationMs} ms`);
     for (const step of steps) {
       const mark = step.status === "passed" ? "✓" : "✗";
-      console.log(`  ${mark} [${step.section}] ${step.number}. ${step.name}${step.error ? ` — ${step.error}` : ""}`);
+      const counts = countAssertions([step]);
+      const countText = counts.total > 0 ? `（断言 ${counts.passed}/${counts.total}）` : "";
+      console.log(
+        `  ${mark} [${step.section}] ${step.number}. ${step.name}${countText}${step.error ? ` — ${step.error}` : ""}`,
+      );
+      for (const item of step.assertions || []) {
+        if (item.passed) continue;
+        const detail = item.error || item.message;
+        console.log(`      断言 ✗：${item.expr}${detail ? ` — ${detail}` : ""}`);
+      }
+      for (const op of [...(step.preOps || []), ...(step.postOps || [])]) {
+        if (op.passed) continue;
+        console.log(`      操作 ✗：${op.number}. ${op.op} — ${op.error || op.message || "未通过"}`);
+      }
     }
     console.log(`报告：${reportPath}`);
     if (persisted) {
@@ -228,6 +287,36 @@ async function cmdResults(args) {
   const target = positional[0];
   if (!target) {
     throw new UsageError("results 需要 Markdown 文件路径，例如：results examples/user-flow.md");
+  }
+  if (flags.keep !== undefined && !flags.prune) {
+    throw new UsageError("--keep 只能和 --prune 一起使用");
+  }
+  if (flags.prune) {
+    const keep = flags.keep === undefined ? 1 : Number(flags.keep);
+    if (!Number.isInteger(keep) || keep < 0) {
+      throw new UsageError(`--keep 必须是不小于 0 的整数，实际是 ${flags.keep}`);
+    }
+    const result = await pruneResults(target, { keep });
+    if (flags.json) {
+      console.log(
+        JSON.stringify(
+          {
+            dir: result.dir,
+            stem: result.stem,
+            keep: result.keep,
+            kept: result.kept.map((item) => item.name),
+            deleted: result.deleted.map((item) => item.name),
+          },
+          null,
+          2,
+        ),
+      );
+      return 0;
+    }
+    console.log(`响应结果：${result.dir}`);
+    console.log(`保留 ${result.kept.length} 个，删除 ${result.deleted.length} 个`);
+    for (const item of result.deleted) console.log(`  已删除：${item.name}`);
+    return 0;
   }
   const { dir, stem, items } = await listResults(target);
   if (flags.json) {
@@ -251,6 +340,33 @@ async function cmdResults(args) {
   ]);
   printTable(header, rows);
   return 0;
+}
+
+async function cmdReport(args) {
+  const { positional, flags } = parseArgs(args);
+  const target = positional[0];
+  if (!target) {
+    throw new UsageError("report 需要 Markdown 或 HTML 路径，例如：report examples/user-flow.md");
+  }
+  const report = await loadReport({ target, file: flags.file });
+  if (flags.json) {
+    console.log(JSON.stringify(report, null, 2));
+    return report.legacy ? 0 : report.status === "failed" ? 1 : 0;
+  }
+  console.log(
+    formatReportText(report, {
+      body: Boolean(flags.body),
+      full: Boolean(flags.full),
+      assertions: Boolean(flags.assertions),
+    }),
+  );
+  const failed = report.legacy ? report.meta.status === "failed" : report.status === "failed";
+  return failed ? 1 : 0;
+}
+
+function displayPath(file) {
+  const rel = path.relative(process.cwd(), file);
+  return rel && !rel.startsWith("..") ? rel : file;
 }
 
 function parseArgs(args) {

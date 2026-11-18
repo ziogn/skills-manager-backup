@@ -19,6 +19,12 @@ node scripts/auto-api-test.mjs run examples/user-flow.md
 
 # 查看历史结果
 node scripts/auto-api-test.mjs results examples/user-flow.md
+
+# 直接读最新报告的断言明细（不必打开 HTML）
+node scripts/auto-api-test.mjs report examples/user-flow.md
+
+# 只保留最新一份报告
+node scripts/auto-api-test.mjs results examples/user-flow.md --prune
 ```
 
 预期输出：
@@ -27,13 +33,14 @@ node scripts/auto-api-test.mjs results examples/user-flow.md
 流程：user-flow
 文件：.../examples/user-flow.md
 步骤：5 通过 / 0 失败 / 共 5
+断言：14/14 通过
 耗时：25 ms
-  ✓ [前置流程 login-flow.md] 1. 登录获取令牌
-  ✓ [前置条件] 1. 服务健康检查
-  ✓ [测试流程] 1. 查询用户详情
-  ✓ [测试流程] 2. 查询订单列表
-  ✓ [测试流程] 3. 创建订单
-报告：.../examples/response/user-flow-20261109033212.html
+  ✓ [前置流程 login-flow.md] 1. 登录获取令牌（断言 3/3）
+  ✓ [前置条件] 1. 服务健康检查（断言 2/2）
+  ✓ [测试流程] 1. 查询用户详情（断言 3/3）
+  ✓ [测试流程] 2. 查询订单列表（断言 3/3）
+  ✓ [测试流程] 3. 创建订单（断言 3/3）
+报告：.../examples/response/user-flow-20261118161230.html
 ```
 
 ## 命令
@@ -44,14 +51,17 @@ node scripts/auto-api-test.mjs new-doc <path> [接口描述] [--force]
 node scripts/auto-api-test.mjs run <path> [--timeout <ms>] [--json] [--persist-params]
 node scripts/auto-api-test.mjs run <path> --check
 node scripts/auto-api-test.mjs results <path> [--json]
+node scripts/auto-api-test.mjs results <path> --prune [--keep <n>]
+node scripts/auto-api-test.mjs report <path> [--file <报告>] [--assertions] [--body] [--full] [--json]
 ```
 
 | 子命令 | 参数 | 行为 |
 | - | - | - |
 | `new` | `path`、可选流程描述、`--force` | 用 `templates/test-flow.md` 生成新流程；创建同级 `params.json` 与 `response/` |
 | `new-doc` | `path`、可选接口描述、`--force` | 用 `templates/api-doc.md` 生成单接口文档；只写文件名时落到 `apiPath` 目录 |
-| `run` | `path`、`--timeout`、`--check`、`--json`、`--persist-params` | 解析并执行；报告写入同级 `response/`；`--persist-params` 回写 `=> param.xxx` 赋值 |
-| `results` | `path`、`--json` | 列出该文件的历史报告 |
+| `run` | `path`、`--timeout`、`--check`、`--json`、`--persist-params` | 解析并执行；报告写入同级 `response/`；`--persist-params` 回写 `=> param.xxx` 赋值；文本输出带每步断言数与失败断言明细，`--json` 的 `steps[].assertions`/`failedOps`/`responseCode` 给结构化明细 |
+| `results` | `path`、`--json`、`--prune`、`--keep` | 列出该文件的历史报告；`--prune` 删除旧报告，默认保留最新 1 份，`--keep 0` 清空 |
+| `report` | `path`、`--file`、`--assertions`、`--body`、`--full`、`--json` | 读取报告内嵌数据，打印步骤、断言通过数与失败明细；`path` 可为 Markdown（取最新报告）或 `.html`；退出码 0 全过 / 1 有失败 / 2 报告不存在或无法解析 |
 
 退出码：`0` 成功；`1` 有步骤失败；`2` 用法/解析/配置错误。
 
@@ -83,10 +93,12 @@ node scripts/auto-api-test.mjs results <path> [--json]
 node examples/mock-server.mjs &
 node scripts/auto-api-test.mjs run examples/user-flow.md --persist-params
 node scripts/auto-api-test.mjs run examples/api-flow.md
+node scripts/auto-api-test.mjs report examples/user-flow.md
+node scripts/auto-api-test.mjs results examples/user-flow.md --prune
 node --test scripts/test/regression.test.mjs
 ```
 
-`--persist-params` 会把 `token`、`lastOrderId` 写进 `examples/params.json`，验证完记得恢复原样。`api-flow.md` 覆盖接口文档引用、叠加、参数覆盖与 multipart 上传（5/5 通过），回归用例覆盖文档解析、配置查找、参数覆盖与 `--check` 报错。
+`--persist-params` 会把 `token`、`lastOrderId` 写进 `examples/params.json`，验证完记得恢复原样。`api-flow.md` 覆盖接口文档引用、叠加、参数覆盖与 multipart 上传（5/5 通过），回归用例覆盖文档解析、配置查找、参数覆盖、`--check` 报错、报告内嵌数据、`report`、`results --prune`、`.size` 告警与旧报告兼容。
 
 ## 模块
 
@@ -95,11 +107,12 @@ node --test scripts/test/regression.test.mjs
 | `auto-api-test.mjs` | CLI 入口，参数解析与输出 |
 | `lib/parser.mjs` | 章节、编号、表格、DSL 语句的解析与校验 |
 | `lib/dsl.mjs` | 表达式求值、`{变量}` 替换、`param` 读写 |
-| `lib/runner.mjs` | 合并公共参数、执行前置条件与测试步骤、发请求 |
-| `lib/report.mjs` | 渲染 HTML、写入 `response/`、时间戳与重名后缀 |
+| `lib/runner.mjs` | 合并公共参数、执行前置条件与测试步骤、发请求、统计断言、`--check` 的断言写法告警 |
+| `lib/report.mjs` | 渲染 HTML、写入 `response/`、时间戳与重名后缀、生成内嵌结构化数据 |
+| `lib/inspect.mjs` | `report` 子命令：定位报告、解析内嵌数据、格式化输出；旧报告退回 meta 摘要 |
 | `lib/scaffold.mjs` | `new` / `new-doc` 子命令：从模板生成流程与接口文档 |
 | `lib/config.mjs` | 接口集合配置：查找 `.auto-api-test/config.json`、校验 `apiPath`、解析文档引用路径 |
-| `lib/results.mjs` | `results` 子命令：扫描并读取历史报告 |
+| `lib/results.mjs` | `results` 子命令：扫描并读取历史报告、`--prune` 清理旧报告 |
 
 ## HTML 模板占位符
 
@@ -115,6 +128,7 @@ node --test scripts/test/regression.test.mjs
 | `{{SUMMARY_TEXT}}` | 例如 `5/5 通过` |
 | `{{SUMMARY}}` | 统计卡片 HTML |
 | `{{STEPS}}` | 每个接口步骤的 HTML（`<details class="step">`，可折叠） |
+| `{{DATA}}` | 内嵌结构化数据（`<script type="application/json" id="auto-api-test-data">`），供 `report` 读取 |
 | `{{VERSION}}` | 脚本版本 |
 
 报告文件名的时间戳固定为 `yyyyMMddHHmmss`，与展示时间格式无关。
@@ -134,6 +148,21 @@ node --test scripts/test/regression.test.mjs
 
 - `lib/report.mjs` 的 `renderStep` 输出 `<details class="step step--passed|failed" id="step-N">`，标题行是 `<summary class="step-header">`；失败步骤带 `open` 默认展开，通过步骤默认收起。
 - `templates/response.html` 提供「全部展开 / 全部收起」按钮、折叠箭头样式与打印前自动展开；改步骤结构时两处要同步，`<details>` 与 `<summary>` 必须成对，`{{STEPS}}` 占位符契约不变。
+
+## 报告内嵌数据与 report
+
+- 每份报告末尾内嵌 `<script type="application/json" id="auto-api-test-data">`，内容是 `buildReportData` 生成的 JSON：流程、文件、生成时间、状态、汇总（含断言数）与每个步骤的请求/响应/断言/前后置操作结果。
+- 序列化时把 `<` 转成 `\u003c`，并转义 U+2028/U+2029，避免响应体里的 `</script>` 提前闭合标签。
+- `report` 子命令用 `lib/inspect.mjs` 读取该数据；旧版本报告没有它时退回读 meta 标签，只给状态与汇总，并提示重新 `run`。
+- 改数据字段时同步 `lib/report.mjs` 的 `buildReportData` 与 `lib/inspect.mjs` 的 `formatReportText`；`{{DATA}}` 占位符契约不变。
+
+## 断言写法告警
+
+`--check` 会扫描断言表达式，命中 `LINT_RULES` 时输出「提示：…（文件:行）」，不阻断运行：
+
+- `.size`：JSON 响应里没有该属性，断言可能恒真；数组请用 `.length`。
+
+告警按「文件:行:表达式」去重，`--json` 下在 `warnings` 数组里。新增规则时在 `lib/runner.mjs` 的 `LINT_RULES` 里加 `{ pattern, message }`。
 
 ## 扩展
 

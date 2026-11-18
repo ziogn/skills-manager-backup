@@ -38,6 +38,23 @@ export async function listResults(mdPath) {
   return { dir, stem, items };
 }
 
+/**
+ * results --prune：按时间倒序保留最新 keep 份，删除其余报告。
+ * keep 为 0 时清空该流程的全部报告。
+ */
+export async function pruneResults(mdPath, { keep = 1 } = {}) {
+  const { dir, stem, items } = await listResults(mdPath);
+  const keepCount = Math.max(0, Math.floor(Number(keep)));
+  if (!Number.isFinite(keepCount)) throw new Error(`保留份数必须是整数，实际是 ${keep}`);
+  const kept = items.slice(0, keepCount);
+  const deleted = [];
+  for (const item of items.slice(keepCount)) {
+    await fs.rm(item.path, { force: true });
+    deleted.push(item);
+  }
+  return { dir, stem, keep: keepCount, kept, deleted };
+}
+
 function readMeta(head, name) {
   const pattern = new RegExp(`<meta\\s+name="${escapeRegExp(name)}"\\s+content="([^"]*)"`, "i");
   const match = pattern.exec(head);

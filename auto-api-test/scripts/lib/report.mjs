@@ -31,7 +31,11 @@ export async function renderReport({ flow, steps, summary, generatedAt = new Dat
     STATUS: status,
     STATUS_LABEL: status === "passed" ? "全部通过" : "存在失败",
     SUMMARY_TEXT: esc(
-      `${summary.passed}/${summary.total} 通过${summary.failed > 0 ? `，${summary.failed} 失败` : ""}`,
+      `${summary.passed}/${summary.total} 通过${summary.failed > 0 ? `，${summary.failed} 失败` : ""}${
+        summary.assertions && summary.assertions.total > 0
+          ? `，断言 ${summary.assertions.passed}/${summary.assertions.total} 通过`
+          : ""
+      }`,
     ),
     SUMMARY: renderSummary(summary),
     STEPS: steps.map((step, index) => renderStep(step, index)).join("\n"),

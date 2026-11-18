@@ -3,10 +3,10 @@
 <head>
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width, initial-scale=1">
-<meta name="generator" content="auto-api-test 1.0.0">
+<meta name="generator" content="auto-api-test 1.3.0">
 <meta name="auto-api-test:status" content="passed">
-<meta name="auto-api-test:summary" content="5/5 通过">
-<meta name="auto-api-test:generated-at" content="2026-11-09 05:41:15">
+<meta name="auto-api-test:summary" content="5/5 通过，断言 14/14 通过">
+<meta name="auto-api-test:generated-at" content="2026-11-18 16:12:30">
 <title>user-flow · 接口测试报告</title>
 <style>
   * { box-sizing: border-box; }
@@ -66,9 +66,18 @@
   .stat-label { display: block; margin-top: 2px; color: var(--muted); font-size: 12px; }
   .stat--pass .stat-value { color: var(--pass); }
   .stat--fail .stat-value { color: var(--fail); }
+  .toolbar { display: flex; align-items: center; gap: 8px; flex-wrap: wrap; margin: 0 0 14px; }
+  .toolbar button { font: inherit; font-size: 12px; padding: 5px 12px; border-radius: 8px; border: 1px solid var(--border); background: var(--panel); color: var(--text); cursor: pointer; }
+  .toolbar button:hover { border-color: var(--accent); color: var(--accent); }
+  .toolbar .hint { margin-left: auto; color: var(--muted); font-size: 12px; }
   .step { background: var(--panel); border: 1px solid var(--border); border-radius: 14px; margin-bottom: 18px; box-shadow: var(--shadow); overflow: hidden; }
   .step--failed { border-color: color-mix(in srgb, var(--fail) 45%, var(--border)); }
-  .step-header { display: flex; align-items: center; gap: 10px; flex-wrap: wrap; padding: 14px 18px; border-bottom: 1px solid var(--border); }
+  .step-header { display: flex; align-items: center; gap: 10px; flex-wrap: wrap; padding: 14px 18px; cursor: pointer; user-select: none; list-style: none; }
+  .step-header::-webkit-details-marker { display: none; }
+  .step-header:hover { background: color-mix(in srgb, var(--accent) 6%, transparent); }
+  .step-header::after { content: "▾"; color: var(--muted); font-size: 12px; transition: transform 0.15s ease; }
+  .step[open] > .step-header { border-bottom: 1px solid var(--border); }
+  .step[open] > .step-header::after { transform: rotate(180deg); }
   .step-header h2 { margin: 0; font-size: 16px; font-weight: 600; }
   .step-no { color: var(--muted); font-weight: 500; }
   .badge { padding: 2px 9px; border-radius: 999px; font-size: 12px; font-weight: 600; }
@@ -86,6 +95,18 @@
     .method--delete { color: #fca5a5; background: #3a1717; }
   }
   .inferred { padding: 1px 6px; border-radius: 6px; font-size: 11px; color: var(--muted); background: var(--code-bg); border: 1px dashed var(--border); }
+  .doc-ref { padding: 1px 6px; border-radius: 6px; font-size: 11px; color: var(--accent); background: color-mix(in srgb, var(--accent) 10%, transparent); border: 1px solid color-mix(in srgb, var(--accent) 35%, transparent); }
+  .origin { display: inline-block; margin-right: 6px; padding: 0 5px; border-radius: 5px; font-size: 10px; line-height: 16px; vertical-align: 1px; border: 1px solid var(--border); color: var(--muted); }
+  .origin--doc { color: var(--accent); border-color: color-mix(in srgb, var(--accent) 35%, transparent); }
+  .override-ref { padding: 1px 6px; border-radius: 6px; font-size: 11px; color: #b45309; background: #fef3c7; border: 1px solid #fcd34d; }
+  .origin--override { color: #b45309; border-color: #fcd34d; background: #fef3c7; }
+  .origin--add { color: #15803d; border-color: #86efac; background: #dcfce7; }
+  .override-note { margin: 0 0 6px; font-size: 11px; color: #b45309; }
+  @media (prefers-color-scheme: dark) {
+    .override-ref, .origin--override { color: #fcd34d; background: #3a2a0c; border-color: #6b4a12; }
+    .origin--add { color: #86efac; background: #14351f; border-color: #2c6b3f; }
+    .override-note { color: #fcd34d; }
+  }
   .step-url { font-size: 12px; color: var(--muted); word-break: break-all; }
   .step-duration { margin-left: auto; color: var(--muted); font-size: 12px; white-space: nowrap; }
   .step-body { padding: 4px 18px 18px; }
@@ -122,6 +143,9 @@
   .alert p { margin: 0; font-size: 12px; word-break: break-word; }
   .muted { color: var(--muted); font-size: 12px; }
   footer { margin-top: 28px; color: var(--muted); font-size: 12px; text-align: center; }
+  @media print {
+    .toolbar { display: none; }
+  }
   @media (max-width: 760px) {
     .stats { grid-template-columns: repeat(2, minmax(0, 1fr)); }
     .param-grid { grid-template-columns: 1fr; }
@@ -137,30 +161,35 @@
       <span class="status status--passed">全部通过</span>
     </div>
     <dl class="meta">
-      <div><dt>测试文件</dt><dd>/home/ziogn/.dsh/skills/auto-api-test/examples/user-flow.md</dd></div>
-      <div><dt>生成时间</dt><dd>2026-11-09 05:41:15</dd></div>
-      <div><dt>结果</dt><dd>5/5 通过</dd></div>
+      <div><dt>测试文件</dt><dd>/home/ziogn/vsprojects/skills-manager-backup/auto-api-test/examples/user-flow.md</dd></div>
+      <div><dt>生成时间</dt><dd>2026-11-18 16:12:30</dd></div>
+      <div><dt>结果</dt><dd>5/5 通过，断言 14/14 通过</dd></div>
     </dl>
   </header>
   <main>
-    <section class="stats"><div class="stat "><span class="stat-value">5</span><span class="stat-label">总步骤</span></div><div class="stat stat--pass"><span class="stat-value">5</span><span class="stat-label">通过</span></div><div class="stat "><span class="stat-value">0</span><span class="stat-label">失败</span></div><div class="stat "><span class="stat-value">27 ms</span><span class="stat-label">耗时</span></div></section>
-    <article class="step step--passed" id="step-1">
-<header class="step-header">
+    <section class="stats"><div class="stat "><span class="stat-value">5</span><span class="stat-label">总步骤</span></div><div class="stat stat--pass"><span class="stat-value">5</span><span class="stat-label">通过</span></div><div class="stat "><span class="stat-value">0</span><span class="stat-label">失败</span></div><div class="stat "><span class="stat-value">33 ms</span><span class="stat-label">耗时</span></div></section>
+    <div class="toolbar" data-step-toolbar>
+      <button type="button" data-expand-all>全部展开</button>
+      <button type="button" data-collapse-all>全部收起</button>
+      <span class="hint">点击步骤标题可展开/收起；失败步骤默认展开</span>
+    </div>
+    <details class="step step--passed" id="step-1">
+<summary class="step-header">
 <span class="badge badge--passed">通过</span>
 <h2><span class="step-no">前置流程 login-flow.md 1.</span> 登录获取令牌</h2>
 <span class="method method--post">POST</span>
 <code class="step-url">http://127.0.0.1:8787/api/auth/login</code>
-<span class="step-duration">25 ms</span>
-</header>
+<span class="step-duration">27 ms</span>
+</summary>
 <div class="step-body">
 <section class="block"><h3>请求参数</h3><p class="request-line"><span class="method method--post">POST</span> <code>http://127.0.0.1:8787/api/auth/login</code></p><div class="param-grid"><div class="param-block"><h4>请求头</h4><table class="kv"><thead><tr><th>参数名</th><th>值</th></tr></thead><tbody><tr><td><code>Content-Type</code></td><td>application/json</td></tr></tbody></table></div><div class="param-block"><h4>path 参数</h4><p class="muted">无</p></div><div class="param-block"><h4>query 参数</h4><p class="muted">无</p></div><div class="param-block"><h4>请求体</h4><pre class="code">{
   &quot;username&quot;: &quot;demo&quot;,
   &quot;password&quot;: &quot;demo-pass&quot;
 }</pre></div></div></section>
 <section class="block"><h3>响应</h3>
-    <p class="response-line"><span class="status-code status-code--ok">200</span> <span class="muted">OK</span> <span class="muted">· 25 ms</span></p>
+    <p class="response-line"><span class="status-code status-code--ok">200</span> <span class="muted">OK</span> <span class="muted">· 27 ms</span></p>
     <div class="param-grid">
-      <div class="param-block"><h4>响应头</h4><table class="kv"><thead><tr><th>参数名</th><th>值</th></tr></thead><tbody><tr><td><code>connection</code></td><td>keep-alive</td></tr><tr><td><code>content-length</code></td><td>92</td></tr><tr><td><code>content-type</code></td><td>application/json; charset=utf-8</td></tr><tr><td><code>date</code></td><td>Sun, 08 Nov 2026 21:41:15 GMT</td></tr><tr><td><code>keep-alive</code></td><td>timeout=5</td></tr><tr><td><code>x-mock-server</code></td><td>auto-api-test</td></tr></tbody></table></div>
+      <div class="param-block"><h4>响应头</h4><table class="kv"><thead><tr><th>参数名</th><th>值</th></tr></thead><tbody><tr><td><code>connection</code></td><td>keep-alive</td></tr><tr><td><code>content-length</code></td><td>92</td></tr><tr><td><code>content-type</code></td><td>application/json; charset=utf-8</td></tr><tr><td><code>date</code></td><td>Wed, 18 Nov 2026 08:12:30 GMT</td></tr><tr><td><code>keep-alive</code></td><td>timeout=5</td></tr><tr><td><code>x-mock-server</code></td><td>auto-api-test</td></tr></tbody></table></div>
       <div class="param-block"><h4>响应体</h4><pre class="code code--body">{
   &quot;code&quot;: 0,
   &quot;message&quot;: &quot;ok&quot;,
@@ -195,21 +224,21 @@
     <span class="check-icon">✓</span>
     <div class="check-body"><p class="check-title">2. 用户信息正常</p><code class="check-expr">assert response.body.data.user.id == 1, 用户 ID 异常</code><p class="check-msg">用户 ID 异常</p></div>
   </li></ul></section>
-</div></article>
-<article class="step step--passed" id="step-2">
-<header class="step-header">
+</div></details>
+<details class="step step--passed" id="step-2">
+<summary class="step-header">
 <span class="badge badge--passed">通过</span>
 <h2><span class="step-no">前置条件 1.</span> 服务健康检查</h2>
 <span class="method method--get">GET</span>
 <code class="step-url">http://127.0.0.1:8787/api/health</code>
-<span class="step-duration">1 ms</span>
-</header>
+<span class="step-duration">2 ms</span>
+</summary>
 <div class="step-body">
 <section class="block"><h3>请求参数</h3><p class="request-line"><span class="method method--get">GET</span> <code>http://127.0.0.1:8787/api/health</code></p><div class="param-grid"><div class="param-block"><h4>请求头</h4><p class="muted">无</p></div><div class="param-block"><h4>path 参数</h4><p class="muted">无</p></div><div class="param-block"><h4>query 参数</h4><p class="muted">无</p></div><div class="param-block"><h4>请求体</h4><p class="muted">无</p></div></div></section>
 <section class="block"><h3>响应</h3>
-    <p class="response-line"><span class="status-code status-code--ok">200</span> <span class="muted">OK</span> <span class="muted">· 1 ms</span></p>
+    <p class="response-line"><span class="status-code status-code--ok">200</span> <span class="muted">OK</span> <span class="muted">· 2 ms</span></p>
     <div class="param-grid">
-      <div class="param-block"><h4>响应头</h4><table class="kv"><thead><tr><th>参数名</th><th>值</th></tr></thead><tbody><tr><td><code>connection</code></td><td>keep-alive</td></tr><tr><td><code>content-length</code></td><td>48</td></tr><tr><td><code>content-type</code></td><td>application/json; charset=utf-8</td></tr><tr><td><code>date</code></td><td>Sun, 08 Nov 2026 21:41:15 GMT</td></tr><tr><td><code>keep-alive</code></td><td>timeout=5</td></tr><tr><td><code>x-mock-server</code></td><td>auto-api-test</td></tr></tbody></table></div>
+      <div class="param-block"><h4>响应头</h4><table class="kv"><thead><tr><th>参数名</th><th>值</th></tr></thead><tbody><tr><td><code>connection</code></td><td>keep-alive</td></tr><tr><td><code>content-length</code></td><td>48</td></tr><tr><td><code>content-type</code></td><td>application/json; charset=utf-8</td></tr><tr><td><code>date</code></td><td>Wed, 18 Nov 2026 08:12:30 GMT</td></tr><tr><td><code>keep-alive</code></td><td>timeout=5</td></tr><tr><td><code>x-mock-server</code></td><td>auto-api-test</td></tr></tbody></table></div>
       <div class="param-block"><h4>响应体</h4><pre class="code code--body">{
   &quot;code&quot;: 0,
   &quot;message&quot;: &quot;ok&quot;,
@@ -234,21 +263,21 @@
     <span class="check-icon">✓</span>
     <div class="check-body"><p class="check-title">1. 响应正常</p><code class="check-expr">assert response.code == 200, 响应异常</code><p class="check-msg">响应异常</p></div>
   </li></ul></section>
-</div></article>
-<article class="step step--passed" id="step-3">
-<header class="step-header">
+</div></details>
+<details class="step step--passed" id="step-3">
+<summary class="step-header">
 <span class="badge badge--passed">通过</span>
 <h2><span class="step-no">测试流程 1.</span> 查询用户详情</h2>
 <span class="method method--get">GET</span>
 <code class="step-url">http://127.0.0.1:8787/api/users/1</code>
-<span class="step-duration">0 ms</span>
-</header>
+<span class="step-duration">1 ms</span>
+</summary>
 <div class="step-body">
 <section class="block"><h3>请求参数</h3><p class="request-line"><span class="method method--get">GET</span> <code>http://127.0.0.1:8787/api/users/1</code></p><div class="param-grid"><div class="param-block"><h4>请求头</h4><table class="kv"><thead><tr><th>参数名</th><th>值</th></tr></thead><tbody><tr><td><code>token</code></td><td>mock-token-0001</td></tr></tbody></table></div><div class="param-block"><h4>path 参数</h4><table class="kv"><thead><tr><th>参数名</th><th>值</th></tr></thead><tbody><tr><td><code>userId</code></td><td>1</td></tr></tbody></table></div><div class="param-block"><h4>query 参数</h4><p class="muted">无</p></div><div class="param-block"><h4>请求体</h4><p class="muted">无</p></div></div></section>
 <section class="block"><h3>响应</h3>
-    <p class="response-line"><span class="status-code status-code--ok">200</span> <span class="muted">OK</span> <span class="muted">· 0 ms</span></p>
+    <p class="response-line"><span class="status-code status-code--ok">200</span> <span class="muted">OK</span> <span class="muted">· 1 ms</span></p>
     <div class="param-grid">
-      <div class="param-block"><h4>响应头</h4><table class="kv"><thead><tr><th>参数名</th><th>值</th></tr></thead><tbody><tr><td><code>connection</code></td><td>keep-alive</td></tr><tr><td><code>content-length</code></td><td>88</td></tr><tr><td><code>content-type</code></td><td>application/json; charset=utf-8</td></tr><tr><td><code>date</code></td><td>Sun, 08 Nov 2026 21:41:15 GMT</td></tr><tr><td><code>keep-alive</code></td><td>timeout=5</td></tr><tr><td><code>x-mock-server</code></td><td>auto-api-test</td></tr></tbody></table></div>
+      <div class="param-block"><h4>响应头</h4><table class="kv"><thead><tr><th>参数名</th><th>值</th></tr></thead><tbody><tr><td><code>connection</code></td><td>keep-alive</td></tr><tr><td><code>content-length</code></td><td>88</td></tr><tr><td><code>content-type</code></td><td>application/json; charset=utf-8</td></tr><tr><td><code>date</code></td><td>Wed, 18 Nov 2026 08:12:30 GMT</td></tr><tr><td><code>keep-alive</code></td><td>timeout=5</td></tr><tr><td><code>x-mock-server</code></td><td>auto-api-test</td></tr></tbody></table></div>
       <div class="param-block"><h4>响应体</h4><pre class="code code--body">{
   &quot;code&quot;: 0,
   &quot;message&quot;: &quot;ok&quot;,
@@ -278,21 +307,21 @@
     <span class="check-icon">✓</span>
     <div class="check-body"><p class="check-title">1. 请求正常</p><code class="check-expr">assert response.code == 200, 响应异常</code><p class="check-msg">响应异常</p></div>
   </li></ul></section>
-</div></article>
-<article class="step step--passed" id="step-4">
-<header class="step-header">
+</div></details>
+<details class="step step--passed" id="step-4">
+<summary class="step-header">
 <span class="badge badge--passed">通过</span>
 <h2><span class="step-no">测试流程 2.</span> 查询订单列表</h2>
 <span class="method method--get">GET</span>
 <code class="step-url">http://127.0.0.1:8787/api/orders?pageNum=1&amp;pageSize=10</code>
-<span class="step-duration">0 ms</span>
-</header>
+<span class="step-duration">2 ms</span>
+</summary>
 <div class="step-body">
 <section class="block"><h3>请求参数</h3><p class="request-line"><span class="method method--get">GET</span> <code>http://127.0.0.1:8787/api/orders?pageNum=1&amp;pageSize=10</code></p><div class="param-grid"><div class="param-block"><h4>请求头</h4><table class="kv"><thead><tr><th>参数名</th><th>值</th></tr></thead><tbody><tr><td><code>token</code></td><td>mock-token-0001</td></tr></tbody></table></div><div class="param-block"><h4>path 参数</h4><p class="muted">无</p></div><div class="param-block"><h4>query 参数</h4><table class="kv"><thead><tr><th>参数名</th><th>值</th></tr></thead><tbody><tr><td><code>pageNum</code></td><td>1</td></tr><tr><td><code>pageSize</code></td><td>10</td></tr></tbody></table></div><div class="param-block"><h4>请求体</h4><p class="muted">无</p></div></div></section>
 <section class="block"><h3>响应</h3>
-    <p class="response-line"><span class="status-code status-code--ok">200</span> <span class="muted">OK</span> <span class="muted">· 0 ms</span></p>
+    <p class="response-line"><span class="status-code status-code--ok">200</span> <span class="muted">OK</span> <span class="muted">· 2 ms</span></p>
     <div class="param-grid">
-      <div class="param-block"><h4>响应头</h4><table class="kv"><thead><tr><th>参数名</th><th>值</th></tr></thead><tbody><tr><td><code>connection</code></td><td>keep-alive</td></tr><tr><td><code>content-length</code></td><td>142</td></tr><tr><td><code>content-type</code></td><td>application/json; charset=utf-8</td></tr><tr><td><code>date</code></td><td>Sun, 08 Nov 2026 21:41:15 GMT</td></tr><tr><td><code>keep-alive</code></td><td>timeout=5</td></tr><tr><td><code>x-mock-server</code></td><td>auto-api-test</td></tr></tbody></table></div>
+      <div class="param-block"><h4>响应头</h4><table class="kv"><thead><tr><th>参数名</th><th>值</th></tr></thead><tbody><tr><td><code>connection</code></td><td>keep-alive</td></tr><tr><td><code>content-length</code></td><td>142</td></tr><tr><td><code>content-type</code></td><td>application/json; charset=utf-8</td></tr><tr><td><code>date</code></td><td>Wed, 18 Nov 2026 08:12:30 GMT</td></tr><tr><td><code>keep-alive</code></td><td>timeout=5</td></tr><tr><td><code>x-mock-server</code></td><td>auto-api-test</td></tr></tbody></table></div>
       <div class="param-block"><h4>响应体</h4><pre class="code code--body">{
   &quot;code&quot;: 0,
   &quot;message&quot;: &quot;ok&quot;,
@@ -332,15 +361,15 @@
     <span class="check-icon">✓</span>
     <div class="check-body"><p class="check-title">1. 请求正常</p><code class="check-expr">assert response.code == 200, 响应异常</code><p class="check-msg">响应异常</p></div>
   </li></ul></section>
-</div></article>
-<article class="step step--passed" id="step-5">
-<header class="step-header">
+</div></details>
+<details class="step step--passed" id="step-5">
+<summary class="step-header">
 <span class="badge badge--passed">通过</span>
 <h2><span class="step-no">测试流程 3.</span> 创建订单</h2>
 <span class="method method--post">POST</span>
 <code class="step-url">http://127.0.0.1:8787/api/orders</code>
 <span class="step-duration">1 ms</span>
-</header>
+</summary>
 <div class="step-body">
 <section class="block"><h3>请求参数</h3><p class="request-line"><span class="method method--post">POST</span> <code>http://127.0.0.1:8787/api/orders</code></p><div class="param-grid"><div class="param-block"><h4>请求头</h4><table class="kv"><thead><tr><th>参数名</th><th>值</th></tr></thead><tbody><tr><td><code>Content-Type</code></td><td>application/json</td></tr><tr><td><code>token</code></td><td>mock-token-0001</td></tr></tbody></table></div><div class="param-block"><h4>path 参数</h4><p class="muted">无</p></div><div class="param-block"><h4>query 参数</h4><p class="muted">无</p></div><div class="param-block"><h4>请求体</h4><pre class="code">{
   &quot;userId&quot;: 1,
@@ -350,12 +379,12 @@
 <section class="block"><h3>响应</h3>
     <p class="response-line"><span class="status-code status-code--ok">200</span> <span class="muted">OK</span> <span class="muted">· 1 ms</span></p>
     <div class="param-grid">
-      <div class="param-block"><h4>响应头</h4><table class="kv"><thead><tr><th>参数名</th><th>值</th></tr></thead><tbody><tr><td><code>connection</code></td><td>keep-alive</td></tr><tr><td><code>content-length</code></td><td>117</td></tr><tr><td><code>content-type</code></td><td>application/json; charset=utf-8</td></tr><tr><td><code>date</code></td><td>Sun, 08 Nov 2026 21:41:15 GMT</td></tr><tr><td><code>keep-alive</code></td><td>timeout=5</td></tr><tr><td><code>x-mock-server</code></td><td>auto-api-test</td></tr></tbody></table></div>
+      <div class="param-block"><h4>响应头</h4><table class="kv"><thead><tr><th>参数名</th><th>值</th></tr></thead><tbody><tr><td><code>connection</code></td><td>keep-alive</td></tr><tr><td><code>content-length</code></td><td>117</td></tr><tr><td><code>content-type</code></td><td>application/json; charset=utf-8</td></tr><tr><td><code>date</code></td><td>Wed, 18 Nov 2026 08:12:30 GMT</td></tr><tr><td><code>keep-alive</code></td><td>timeout=5</td></tr><tr><td><code>x-mock-server</code></td><td>auto-api-test</td></tr></tbody></table></div>
       <div class="param-block"><h4>响应体</h4><pre class="code code--body">{
   &quot;code&quot;: 0,
   &quot;message&quot;: &quot;ok&quot;,
   &quot;data&quot;: {
-    &quot;orderId&quot;: &quot;ORD-0001&quot;,
+    &quot;orderId&quot;: &quot;ORD-0003&quot;,
     &quot;userId&quot;: 1,
     &quot;amount&quot;: 100,
     &quot;remark&quot;: &quot;auto-api-test 示例订单&quot;
@@ -390,9 +419,32 @@
     <span class="check-icon">✓</span>
     <div class="check-body"><p class="check-title">3. 公共参数已写入</p><code class="check-expr">assert param.lastOrderId != null, &#39;订单号未写入公共参数&#39;</code><p class="check-msg">订单号未写入公共参数</p></div>
   </li></ul></section>
-</div></article>
+</div></details>
   </main>
-  <footer>由 auto-api-test 1.0.0 生成 · 模板 templates/response.html</footer>
+  <footer>由 auto-api-test 1.3.0 生成 · 模板 templates/response.html</footer>
 </div>
+<script>
+  (function () {
+    var steps = Array.prototype.slice.call(document.querySelectorAll("details.step"));
+    function setAll(open) {
+      steps.forEach(function (step) { step.open = open; });
+    }
+    var expand = document.querySelector("[data-expand-all]");
+    var collapse = document.querySelector("[data-collapse-all]");
+    if (expand) expand.addEventListener("click", function () { setAll(true); });
+    if (collapse) collapse.addEventListener("click", function () { setAll(false); });
+    var snapshot = null;
+    window.addEventListener("beforeprint", function () {
+      snapshot = steps.map(function (step) { return step.open; });
+      setAll(true);
+    });
+    window.addEventListener("afterprint", function () {
+      if (!snapshot) return;
+      steps.forEach(function (step, index) { step.open = snapshot[index]; });
+      snapshot = null;
+    });
+  })();
+</script>
+<script type="application/json" id="auto-api-test-data">{"version":"1.3.0","flow":"user-flow","file":"/home/ziogn/vsprojects/skills-manager-backup/auto-api-test/examples/user-flow.md","generatedAt":"2026-11-18 16:12:30","status":"passed","summary":{"total":5,"passed":5,"failed":0,"durationMs":33,"assertions":{"total":14,"passed":14,"failed":0}},"steps":[{"section":"前置流程 login-flow.md","number":1,"name":"登录获取令牌","doc":null,"overrides":null,"method":"POST","methodInferred":false,"url":"http://127.0.0.1:8787/api/auth/login","durationMs":27,"status":"passed","error":null,"request":{"method":"POST","url":"http://127.0.0.1:8787/api/auth/login","headers":{"Content-Type":"application/json"},"path":{},"query":{},"body":{"username":"demo","password":"demo-pass"},"bodyType":"json","bodyText":null,"files":null},"response":{"code":200,"statusText":"OK","headers":{"connection":"keep-alive","content-length":"92","content-type":"application/json; charset=utf-8","date":"Wed, 18 Nov 2026 08:12:30 GMT","keep-alive":"timeout=5","x-mock-server":"auto-api-test"},"body":{"code":0,"message":"ok","data":{"token":"mock-token-0001","user":{"id":1,"name":"张三"}}},"rawBody":"{\"code\":0,\"message\":\"ok\",\"data\":{\"token\":\"mock-token-0001\",\"user\":{\"id\":1,\"name\":\"张三\"}}}","durationMs":27},"assertions":[{"expr":"response.code == 200","message":"响应异常","origin":null,"passed":true,"error":null},{"expr":"response.body.code == 0","message":"业务码异常","origin":null,"passed":true,"error":null},{"expr":"response.body.data.token != null","message":"未返回 token","origin":null,"passed":true,"error":null}],"preOps":[{"op":"请求体包含用户名","number":1,"kind":"assert","source":"assert 'username' in request.body, '请求体没有 username 属性'","origin":null,"passed":true,"message":"请求体没有 username 属性","error":null}],"postOps":[{"op":"写入访问令牌","number":1,"kind":"assign","source":"response.body.data.token => param.token","origin":null,"passed":true,"message":"已写入 param.token","error":null},{"op":"用户信息正常","number":2,"kind":"assert","source":"assert response.body.data.user.id == 1, 用户 ID 异常","origin":null,"passed":true,"message":"用户 ID 异常","error":null}]},{"section":"前置条件","number":1,"name":"服务健康检查","doc":null,"overrides":null,"method":"GET","methodInferred":false,"url":"http://127.0.0.1:8787/api/health","durationMs":2,"status":"passed","error":null,"request":{"method":"GET","url":"http://127.0.0.1:8787/api/health","headers":{},"path":{},"query":{},"body":null,"bodyType":null,"bodyText":null,"files":null},"response":{"code":200,"statusText":"OK","headers":{"connection":"keep-alive","content-length":"48","content-type":"application/json; charset=utf-8","date":"Wed, 18 Nov 2026 08:12:30 GMT","keep-alive":"timeout=5","x-mock-server":"auto-api-test"},"body":{"code":0,"message":"ok","data":{"status":"UP"}},"rawBody":"{\"code\":0,\"message\":\"ok\",\"data\":{\"status\":\"UP\"}}","durationMs":2},"assertions":[{"expr":"response.code == 200","message":"响应异常","origin":null,"passed":true,"error":null},{"expr":"response.body.data.status == 'UP'","message":"服务未就绪","origin":null,"passed":true,"error":null}],"preOps":[{"op":"请求已组装","number":1,"kind":"assert","source":"assert request.url != null, '请求 URL 为空'","origin":null,"passed":true,"message":"请求 URL 为空","error":null}],"postOps":[{"op":"响应正常","number":1,"kind":"assert","source":"assert response.code == 200, 响应异常","origin":null,"passed":true,"message":"响应异常","error":null}]},{"section":"测试流程","number":1,"name":"查询用户详情","doc":null,"overrides":null,"method":"GET","methodInferred":false,"url":"http://127.0.0.1:8787/api/users/1","durationMs":1,"status":"passed","error":null,"request":{"method":"GET","url":"http://127.0.0.1:8787/api/users/1","headers":{"token":"mock-token-0001"},"path":{"userId":"1"},"query":{},"body":null,"bodyType":null,"bodyText":null,"files":null},"response":{"code":200,"statusText":"OK","headers":{"connection":"keep-alive","content-length":"88","content-type":"application/json; charset=utf-8","date":"Wed, 18 Nov 2026 08:12:30 GMT","keep-alive":"timeout=5","x-mock-server":"auto-api-test"},"body":{"code":0,"message":"ok","data":{"id":1,"name":"张三","email":"zhangsan@example.com"}},"rawBody":"{\"code\":0,\"message\":\"ok\",\"data\":{\"id\":1,\"name\":\"张三\",\"email\":\"zhangsan@example.com\"}}","durationMs":1},"assertions":[{"expr":"response.code == 200","message":"响应异常","origin":null,"passed":true,"error":null},{"expr":"response.body.code == 0","message":"业务码异常","origin":null,"passed":true,"error":null},{"expr":"response.body.data.name == '张三'","message":"用户名称异常","origin":null,"passed":true,"error":null}],"preOps":[{"op":"请求头 token 参数有值","number":1,"kind":"assert","source":"assert request.headers.token != null, '无 token'","origin":null,"passed":true,"message":"无 token","error":null}],"postOps":[{"op":"请求正常","number":1,"kind":"assert","source":"assert response.code == 200, 响应异常","origin":null,"passed":true,"message":"响应异常","error":null}]},{"section":"测试流程","number":2,"name":"查询订单列表","doc":null,"overrides":null,"method":"GET","methodInferred":false,"url":"http://127.0.0.1:8787/api/orders?pageNum=1&pageSize=10","durationMs":2,"status":"passed","error":null,"request":{"method":"GET","url":"http://127.0.0.1:8787/api/orders?pageNum=1&pageSize=10","headers":{"token":"mock-token-0001"},"path":{},"query":{"pageNum":"1","pageSize":"10"},"body":null,"bodyType":null,"bodyText":null,"files":null},"response":{"code":200,"statusText":"OK","headers":{"connection":"keep-alive","content-length":"142","content-type":"application/json; charset=utf-8","date":"Wed, 18 Nov 2026 08:12:30 GMT","keep-alive":"timeout=5","x-mock-server":"auto-api-test"},"body":{"code":0,"message":"ok","data":{"pageNum":1,"pageSize":10,"total":2,"records":[{"orderId":"A001","value":10},{"orderId":"A002","value":20}]}},"rawBody":"{\"code\":0,\"message\":\"ok\",\"data\":{\"pageNum\":1,\"pageSize\":10,\"total\":2,\"records\":[{\"orderId\":\"A001\",\"value\":10},{\"orderId\":\"A002\",\"value\":20}]}}","durationMs":2},"assertions":[{"expr":"response.code == 200","message":"响应异常","origin":null,"passed":true,"error":null},{"expr":"response.body.data.records.length == 2","message":"订单条数异常","origin":null,"passed":true,"error":null},{"expr":"response.body.data.records.map(m=>m.value).reduce((a,b)=>a+b,0) == 30","message":"订单金额合计异常","origin":null,"passed":true,"error":null}],"preOps":[{"op":"请求头 token 参数有值","number":1,"kind":"assert","source":"assert request.headers.token != null, '无 token'","origin":null,"passed":true,"message":"无 token","error":null}],"postOps":[{"op":"请求正常","number":1,"kind":"assert","source":"assert response.code == 200, 响应异常","origin":null,"passed":true,"message":"响应异常","error":null}]},{"section":"测试流程","number":3,"name":"创建订单","doc":null,"overrides":null,"method":"POST","methodInferred":false,"url":"http://127.0.0.1:8787/api/orders","durationMs":1,"status":"passed","error":null,"request":{"method":"POST","url":"http://127.0.0.1:8787/api/orders","headers":{"Content-Type":"application/json","token":"mock-token-0001"},"path":{},"query":{},"body":{"userId":1,"amount":100,"remark":"auto-api-test 示例订单"},"bodyType":"json","bodyText":null,"files":null},"response":{"code":200,"statusText":"OK","headers":{"connection":"keep-alive","content-length":"117","content-type":"application/json; charset=utf-8","date":"Wed, 18 Nov 2026 08:12:30 GMT","keep-alive":"timeout=5","x-mock-server":"auto-api-test"},"body":{"code":0,"message":"ok","data":{"orderId":"ORD-0003","userId":1,"amount":100,"remark":"auto-api-test 示例订单"}},"rawBody":"{\"code\":0,\"message\":\"ok\",\"data\":{\"orderId\":\"ORD-0003\",\"userId\":1,\"amount\":100,\"remark\":\"auto-api-test 示例订单\"}}","durationMs":1},"assertions":[{"expr":"response.code == 200","message":"响应异常","origin":null,"passed":true,"error":null},{"expr":"response.body.code == 0","message":"业务码异常","origin":null,"passed":true,"error":null},{"expr":"response.body.data.orderId != null","message":"未返回订单号","origin":null,"passed":true,"error":null}],"preOps":[{"op":"请求头 token 参数有值","number":1,"kind":"assert","source":"assert request.headers.token != null, '无 token'","origin":null,"passed":true,"message":"无 token","error":null},{"op":"请求体含有 userId 字段","number":2,"kind":"assert","source":"assert 'userId' in request.body, '请求体没有 userId 属性'","origin":null,"passed":true,"message":"请求体没有 userId 属性","error":null}],"postOps":[{"op":"请求正常","number":1,"kind":"assert","source":"assert response.code == 200, 响应异常","origin":null,"passed":true,"message":"响应异常","error":null},{"op":"设置全局公共参数","number":2,"kind":"assign","source":"response.body.data.orderId => param.lastOrderId","origin":null,"passed":true,"message":"已写入 param.lastOrderId","error":null},{"op":"公共参数已写入","number":3,"kind":"assert","source":"assert param.lastOrderId != null, '订单号未写入公共参数'","origin":null,"passed":true,"message":"订单号未写入公共参数","error":null}]}]}</script>
 </body>
 </html>

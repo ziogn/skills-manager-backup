@@ -8,7 +8,7 @@ import { fileURLToPath } from "node:url";
 import { parseApiDoc, parseTestFile, TestFileError } from "../lib/parser.mjs";
 import { resolveTemplate } from "../lib/dsl.mjs";
 import { findApiConfig, requireApiConfig, resolveDocPath } from "../lib/config.mjs";
-import { mergeStepWithDoc, runTestFile } from "../lib/runner.mjs";
+import { mergeStepWithDoc, runTestFile, summarize } from "../lib/runner.mjs";
 import { renderReport } from "../lib/report.mjs";
 
 const CLI = fileURLToPath(new URL("../auto-api-test.mjs", import.meta.url));
@@ -715,5 +715,166 @@ test("报告标出被覆盖的参数", async () => {
   assert.match(html, /override-ref/);
   assert.match(html, /覆盖 1 项/);
   assert.match(html, /覆盖参数：userId（覆盖）/);
+});
+
+
+test("报告内嵌结构化数据，断言明细可直接解析", async () => {
+  const html = await renderReport({
+    flow: { ast: { title: "内嵌数据" }, absPath: "/tmp/embedded-flow.md" },
+    steps: [
+      {
+        section: "测试流程",
+        number: 1,
+        name: "查询",
+        status: "failed",
+        method: "GET",
+        url: "http://127.0.0.1:1/api/x",
+        durationMs: 5,
+        request: { method: "GET", url: "http://127.0.0.1:1/api/x", headers: {}, path: {}, query: {}, body: null },
+        response: { code: 200, statusText: "OK", durationMs: 5, headers: {}, body: { text: "</script><b>x</b>" } },
+        assertions: [
+          { expr: "response.code == 200", message: "响应异常", origin: "flow", passed: true },
+          { expr: "response.body.code == 0", message: "业务码异常", origin: "flow", passed: false, error: "期望 0，实际 1" },
+        ],
+        preOps: [],
+        postOps: [],
+      },
+    ],
+    summary: { total: 1, passed: 0, failed: 1, durationMs: 5, assertions: { total: 2, passed: 1, failed: 1 } },
+  });
+  const match = /<script type="application\/json" id="auto-api-test-data">([\s\S]*?)<\/script>/.exec(html);
+  assert.ok(match, "报告应包含内嵌数据");
+  const data = JSON.parse(match[1]);
+  assert.equal(data.flow, "内嵌数据");
+  assert.equal(data.status, "failed");
+  assert.deepEqual(data.summary.assertions, { total: 2, passed: 1, failed: 1 });
+  assert.equal(data.steps[0].assertions[1].passed, false);
+  assert.equal(data.steps[0].response.code, 200);
+  assert.equal(data.steps[0].response.body.text, "</script><b>x</b>");
+  assert.ok(html.includes("\\u003c/script>"), "响应体里的 < 应转义，避免提前闭合 script");
+});
+
+test("report 子命令读取指定 HTML 报告并返回失败退出码", async () => {
+  const root = await makeTempProject();
+  const payload = {
+    version: "1.3.0",
+    flow: "demo",
+    file: "/tmp/demo.md",
+    generatedAt: "2026-01-01 00:00:00",
+    status: "failed",
+    summary: { total: 1, passed: 0, failed: 1, durationMs: 3, assertions: { total: 1, passed: 0, failed: 1 } },
+    steps: [
+      {
+        section: "测试流程",
+        number: 1,
+        name: "查询",
+        method: "GET",
+        url: "http://127.0.0.1:1/api/x",
+        durationMs: 3,
+        status: "failed",
+        error: null,
+        request: null,
+        response: { code: 500, body: { code: 1 } },
+        assertions: [
+          { expr: "response.code == 200", message: "响应异常", origin: "flow", passed: false, error: "期望 200，实际 500" },
+        ],
+        preOps: [],
+        postOps: [],
+      },
+    ],
+  };
+  const file = path.join(root, "demo-20260101000000.html");
+  await fs.writeFile(
+    file,
+    `<html><body><script type="application/json" id="auto-api-test-data">${JSON.stringify(payload)}</script></body></html>`,
+  );
+  const result = spawnSync(process.execPath, [CLI, "report", file], { encoding: "utf8" });
+  assert.equal(result.status, 1);
+  assert.match(result.stdout, /断言 ✗：response\.code == 200/);
+  assert.match(result.stdout, /响应 500/);
+  const json = spawnSync(process.execPath, [CLI, "report", file, "--json"], { encoding: "utf8" });
+  assert.equal(json.status, 1);
+  assert.equal(JSON.parse(json.stdout).steps[0].assertions[0].passed, false);
+  await fs.rm(root, { recursive: true, force: true });
+});
+
+test("results --prune 只保留最新报告", async () => {
+  const root = await makeTempProject();
+  const dir = path.join(root, "response");
+  await fs.mkdir(dir, { recursive: true });
+  for (const stamp of ["20260101000000", "20260102000000", "20260103000000"]) {
+    await fs.writeFile(path.join(dir, `demo-${stamp}.html`), "<html></html>");
+  }
+  await fs.writeFile(path.join(root, "demo.md"), "# demo\n");
+  const result = spawnSync(
+    process.execPath,
+    [CLI, "results", path.join(root, "demo.md"), "--prune", "--keep", "2"],
+    { encoding: "utf8" },
+  );
+  assert.equal(result.status, 0);
+  assert.match(result.stdout, /保留 2 个，删除 1 个/);
+  assert.deepEqual((await fs.readdir(dir)).sort(), ["demo-20260102000000.html", "demo-20260103000000.html"]);
+  await fs.rm(root, { recursive: true, force: true });
+});
+
+test("--check 提示 .size 断言可能恒真", async () => {
+  const root = await makeTempProject();
+  const flowPath = path.join(root, "size-flow.md");
+  await fs.writeFile(
+    flowPath,
+    `# size-flow
+
+## 公共参数声明
+
+> ./params.json
+
+## 前置条件
+
+无
+
+## 测试流程
+
+### 1. 列表
+
+#### url
+
+GET {baseUrl}/api/list
+
+#### 断言
+
+1. assert response.body.data.size == 3, 数量
+`,
+  );
+  await fs.writeFile(path.join(root, "params.json"), '{"baseUrl":"http://127.0.0.1:1"}\n');
+  const json = spawnSync(process.execPath, [CLI, "run", flowPath, "--check", "--json"], { encoding: "utf8" });
+  assert.equal(json.status, 0);
+  const parsed = JSON.parse(json.stdout);
+  assert.equal(parsed.warnings.length, 1);
+  assert.match(parsed.warnings[0].message, /\.size/);
+  const text = spawnSync(process.execPath, [CLI, "run", flowPath, "--check"], { encoding: "utf8" });
+  assert.match(text.stdout, /提示：断言「response\.body\.data\.size == 3」/);
+  await fs.rm(root, { recursive: true, force: true });
+});
+
+test("report 兼容没有内嵌数据的旧报告", async () => {
+  const root = await makeTempProject();
+  const file = path.join(root, "old-20260101000000.html");
+  await fs.writeFile(
+    file,
+    '<html><head><title>old · 接口测试报告</title><meta name="auto-api-test:status" content="passed"><meta name="auto-api-test:summary" content="2/2 通过"><meta name="auto-api-test:generated-at" content="2026-01-01 00:00:00"></head><body></body></html>',
+  );
+  const result = spawnSync(process.execPath, [CLI, "report", file], { encoding: "utf8" });
+  assert.equal(result.status, 0);
+  assert.match(result.stdout, /旧版本生成/);
+  assert.match(result.stdout, /2\/2 通过/);
+  await fs.rm(root, { recursive: true, force: true });
+});
+
+test("summarize 统计断言通过数", () => {
+  const summary = summarize([
+    { status: "passed", durationMs: 1, assertions: [{ passed: true }, { passed: true }] },
+    { status: "failed", durationMs: 2, assertions: [{ passed: false }] },
+  ]);
+  assert.deepEqual(summary.assertions, { total: 3, passed: 2, failed: 1 });
 });
 
