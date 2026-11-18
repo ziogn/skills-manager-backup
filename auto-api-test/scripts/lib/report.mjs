@@ -109,6 +109,11 @@ function renderStep(step, index) {
   parts.push(
     `<h2><span class="step-no">${esc(step.section)} ${step.number}.</span> ${esc(step.name)}</h2>`,
   );
+  if (step.doc) {
+    parts.push(
+      `<span class="doc-ref" title="${esc(step.doc.path)}">文档：${esc(step.doc.title)}</span>`,
+    );
+  }
   parts.push(`<span class="method method--${method.toLowerCase()}">${esc(method)}</span>`);
   if (step.methodInferred) {
     parts.push('<span class="inferred" title="url 段首未声明方法，按是否有请求体推断">推断</span>');
@@ -133,14 +138,26 @@ function renderRequest(request) {
   if (!request) {
     return '<section class="block"><h3>请求参数</h3><p class="muted">未发送请求（步骤在组装请求阶段终止）。</p></section>';
   }
+  const bodyLabel =
+    request.bodyType === "urlencoded"
+      ? "请求体（form-urlencoded）"
+      : request.bodyType === "multipart"
+        ? "请求体（multipart/form-data）"
+        : "请求体";
+  const bodyText =
+    request.body == null
+      ? null
+      : request.bodyType === "urlencoded"
+        ? request.bodyText
+        : request.bodyType === "multipart"
+          ? renderMultipartBody(request)
+          : JSON.stringify(request.body, null, 2);
   const blocks = [
     renderKvTable("请求头", request.headers),
     renderKvTable("path 参数", request.path),
     renderKvTable("query 参数", request.query),
-    `<div class="param-block"><h4>请求体</h4>${
-      request.body == null
-        ? '<p class="muted">无</p>'
-        : `<pre class="code">${esc(JSON.stringify(request.body, null, 2))}</pre>`
+    `<div class="param-block"><h4>${esc(bodyLabel)}</h4>${
+      bodyText == null ? '<p class="muted">无</p>' : `<pre class="code">${esc(bodyText)}</pre>`
     }</div>`,
   ];
   return `<section class="block"><h3>请求参数</h3><p class="request-line"><span class="method method--${(
@@ -148,6 +165,21 @@ function renderRequest(request) {
   ).toLowerCase()}">${esc(request.method)}</span> <code>${esc(request.url)}</code></p><div class="param-grid">${blocks.join(
     "",
   )}</div></section>`;
+}
+
+/** multipart 请求体：普通字段按 key = value，文件字段标出实际路径。 */
+function renderMultipartBody(request) {
+  const files = new Map((request.files || []).map((item) => [item.name, item]));
+  const lines = [];
+  for (const [key, value] of Object.entries(request.body)) {
+    const file = files.get(key);
+    if (file) {
+      lines.push(`${key} = (文件) ${file.path}`);
+      continue;
+    }
+    lines.push(`${key} = ${typeof value === "string" ? value : JSON.stringify(value)}`);
+  }
+  return lines.join("\n");
 }
 
 function renderResponse(response) {
@@ -193,9 +225,9 @@ function renderAssertions(assertions) {
     .map(
       (item) => `<li class="check ${item.passed ? "check--pass" : "check--fail"}">
     <span class="check-icon">${item.passed ? "✓" : "✗"}</span>
-    <div class="check-body"><code class="check-expr">${esc(item.expr)}</code><p class="check-msg">${esc(
-      item.passed ? item.message : item.error || item.message,
-    )}</p></div>
+    <div class="check-body">${originBadge(item.origin)}<code class="check-expr">${esc(
+      item.expr,
+    )}</code><p class="check-msg">${esc(item.passed ? item.message : item.error || item.message)}</p></div>
   </li>`,
     )
     .join("");
@@ -208,13 +240,21 @@ function renderOps(title, ops) {
     .map(
       (op) => `<li class="check ${op.passed ? "check--pass" : "check--fail"}">
     <span class="check-icon">${op.passed ? "✓" : "✗"}</span>
-    <div class="check-body"><p class="check-title">${esc(op.number)}. ${esc(op.op)}</p><code class="check-expr">${esc(
-      op.source,
-    )}</code><p class="check-msg">${esc(op.error || op.message || "")}</p></div>
+    <div class="check-body">${originBadge(op.origin)}<p class="check-title">${esc(op.number)}. ${esc(
+      op.op,
+    )}</p><code class="check-expr">${esc(op.source)}</code><p class="check-msg">${esc(
+      op.error || op.message || "",
+    )}</p></div>
   </li>`,
     )
     .join("");
   return `<section class="block"><h3>${esc(title)}</h3><ul class="checks">${items}</ul></section>`;
+}
+
+function originBadge(origin) {
+  if (origin === "doc") return '<span class="origin origin--doc">文档</span>';
+  if (origin === "flow") return '<span class="origin origin--flow">流程</span>';
+  return "";
 }
 
 function esc(value) {

@@ -1,11 +1,42 @@
 import test from "node:test";
 import assert from "node:assert/strict";
 import { spawnSync } from "node:child_process";
+import fs from "node:fs/promises";
+import os from "node:os";
+import path from "node:path";
 import { fileURLToPath } from "node:url";
-import { parseTestFile, TestFileError } from "../lib/parser.mjs";
+import { parseApiDoc, parseTestFile, TestFileError } from "../lib/parser.mjs";
 import { resolveTemplate } from "../lib/dsl.mjs";
+import { findApiConfig, requireApiConfig, resolveDocPath } from "../lib/config.mjs";
+import { mergeStepWithDoc, runTestFile } from "../lib/runner.mjs";
 
 const CLI = fileURLToPath(new URL("../auto-api-test.mjs", import.meta.url));
+const FENCE = "```";
+const PARAM_HEADER = "| 参数名 | 参数类型 | 是否必填 | 参数描述 | 参数示例 |\n| - | - | - | - | - |";
+
+function apiDocText({ order = null, form = "无", body = "无" } = {}) {
+  const sections = {
+    url: "GET {baseUrl}/api/users/{id}",
+    "请求头参数": `${PARAM_HEADER}\n| token | string | 是 | 令牌 | {token} |`,
+    "path 参数": `${PARAM_HEADER}\n| id | integer | 是 | 用户 ID | 1 |`,
+    "query 参数": "无",
+    "param 参数": form,
+    "请求体参数": body,
+    "响应体结构": `${PARAM_HEADER}\n| code | integer | 是 | 业务码 | 0 |`,
+    "响应体示例": `${FENCE}json\n{ "code": 0 }\n${FENCE}`,
+    断言: "1. assert response.code == 200, ok",
+    前置操作: "无",
+    后置操作: "### 1. 记录业务码\nresponse.body.code => param.code",
+  };
+  const keys = order || Object.keys(sections);
+  const parts = ["# 查询用户详情", ""];
+  for (const key of keys) parts.push(`## ${key}`, "", sections[key], "");
+  return parts.join("\n");
+}
+
+async function makeTempProject() {
+  return fs.mkdtemp(path.join(os.tmpdir(), "auto-api-test-"));
+}
 
 test("parseOps rejects raw DSL without ##### headings", () => {
   const text = `# ops-empty
@@ -57,3 +88,369 @@ test("{n} is treated as an undefined variable", () => {
   const scope = { param: {}, steps: new Map(), pathParams: {} };
   assert.throws(() => resolveTemplate("{n}", scope), /未定义/);
 });
+
+test("parseApiDoc reads the 11 fixed sections", () => {
+  const doc = parseApiDoc(apiDocText(), "/tmp/user-detail.md");
+  assert.equal(doc.title, "查询用户详情");
+  assert.equal(doc.url.method, "GET");
+  assert.equal(doc.url.raw, "{baseUrl}/api/users/{id}");
+  assert.deepEqual(doc.headers.map((row) => row.name), ["token"]);
+  assert.deepEqual(doc.pathParams.map((row) => row.name), ["id"]);
+  assert.deepEqual(doc.query, []);
+  assert.deepEqual(doc.form, []);
+  assert.deepEqual(doc.body, []);
+  assert.deepEqual(doc.responseSchema.map((row) => row.name), ["code"]);
+  assert.match(doc.responseExample.text, /"code": 0/);
+  assert.equal(doc.assertions.length, 1);
+  assert.equal(doc.preOps.length, 0);
+  assert.equal(doc.postOps.length, 1);
+});
+
+test("parseApiDoc rejects sections out of order", () => {
+  const order = ["请求头参数", "url", "path 参数", "query 参数", "param 参数", "请求体参数", "响应体结构", "响应体示例", "断言", "前置操作", "后置操作"];
+  assert.throws(
+    () => parseApiDoc(apiDocText({ order }), "/tmp/user-detail.md"),
+    (err) => err instanceof TestFileError && /顺序/.test(err.message),
+  );
+});
+
+test("parseApiDoc rejects param 参数 together with 请求体参数", () => {
+  const form = `${PARAM_HEADER}\n| name | string | 是 | 名称 | demo |`;
+  const body = `${PARAM_HEADER}\n| userId | integer | 是 | 用户 ID | 1 |`;
+  assert.throws(
+    () => parseApiDoc(apiDocText({ form, body }), "/tmp/user-detail.md"),
+    (err) => err instanceof TestFileError && /不能同时使用/.test(err.message),
+  );
+});
+
+test("a doc-referencing step cannot redeclare url", () => {
+  const text = `# doc-step
+
+## 公共参数声明
+
+> ./params.json
+
+## 前置条件
+
+无
+
+## 测试流程
+
+### 1. 查询用户详情
+
+> user-detail.md
+
+#### url
+
+GET {baseUrl}/api/users/{id}
+
+#### 断言
+
+1. assert response.code == 200, ok
+`;
+  assert.throws(
+    () => parseTestFile(text, "/tmp/doc-step.md"),
+    (err) => err instanceof TestFileError && /不能再声明「url」/.test(err.message),
+  );
+});
+
+test("mergeStepWithDoc puts doc assertions and ops before flow ones", () => {
+  const step = {
+    number: 1,
+    name: "查询用户详情",
+    docRef: { file: "/tmp/flow.md", line: 10 },
+    assertions: [{ number: 1, text: "flow-assert" }],
+    preOps: [],
+    postOps: [{ number: 1, title: "flow-op" }],
+  };
+  const doc = {
+    file: "/tmp/user-detail.md",
+    title: "查询用户详情",
+    url: { method: "GET", raw: "/api/users/{id}" },
+    headers: [],
+    pathParams: [],
+    query: [],
+    form: [],
+    body: [],
+    assertions: [{ number: 1, text: "doc-assert" }],
+    preOps: [],
+    postOps: [{ number: 1, title: "doc-op" }],
+  };
+  const merged = mergeStepWithDoc(step, doc);
+  assert.deepEqual(merged.assertions.map((item) => item.origin), ["doc", "flow"]);
+  assert.deepEqual(merged.postOps.map((item) => item.origin), ["doc", "flow"]);
+  assert.equal(merged.doc.title, "查询用户详情");
+  assert.equal(merged.url.raw, "/api/users/{id}");
+  assert.throws(
+    () => mergeStepWithDoc({ ...step, assertions: [] }, { ...doc, assertions: [] }),
+    /至少写一条断言/,
+  );
+});
+
+test("findApiConfig walks up from a nested directory", async () => {
+  const root = await makeTempProject();
+  await fs.mkdir(path.join(root, ".auto-api-test"), { recursive: true });
+  await fs.writeFile(
+    path.join(root, ".auto-api-test", "config.json"),
+    JSON.stringify({ apiPath: "docs/apiCollects" }),
+  );
+  const nested = path.join(root, "a", "b", "c");
+  await fs.mkdir(nested, { recursive: true });
+  const config = await findApiConfig({ cwd: nested });
+  assert.ok(config);
+  assert.equal(config.apiDir, path.join(root, "docs", "apiCollects"));
+  await fs.rm(root, { recursive: true, force: true });
+});
+
+test("requireApiConfig explains how to create the config", async () => {
+  const root = await makeTempProject();
+  await assert.rejects(
+    () => requireApiConfig({ cwd: root }),
+    (err) => err instanceof TestFileError && /未找到 \.auto-api-test\/config\.json/.test(err.message),
+  );
+  await fs.rm(root, { recursive: true, force: true });
+});
+
+test("resolveDocPath resolves against apiPath unless ./ prefixed", () => {
+  const config = { apiDir: "/proj/docs/apiCollects" };
+  assert.equal(
+    resolveDocPath("user-detail.md", "/proj/tests/flow.md", config),
+    "/proj/docs/apiCollects/user-detail.md",
+  );
+  assert.equal(resolveDocPath("./local.md", "/proj/tests/flow.md", config), "/proj/tests/local.md");
+  assert.equal(resolveDocPath("/abs/doc.md", "/proj/tests/flow.md", config), "/abs/doc.md");
+});
+
+test("--check reports doc references and fails without config.json", async () => {
+  const root = await makeTempProject();
+  await fs.writeFile(path.join(root, "params.json"), "{}");
+  const flow = `# check-flow
+
+## 公共参数声明
+
+> ./params.json
+
+## 前置条件
+
+无
+
+## 测试流程
+
+### 1. 查询用户详情
+
+> user-detail.md
+
+#### 断言
+
+1. assert response.code == 200, ok
+`;
+  const flowPath = path.join(root, "check-flow.md");
+  await fs.writeFile(flowPath, flow);
+
+  const missing = spawnSync(process.execPath, [CLI, "run", flowPath, "--check"], {
+    cwd: root,
+    encoding: "utf8",
+  });
+  assert.equal(missing.status, 2);
+  assert.match(missing.stderr, /未找到 \.auto-api-test\/config\.json/);
+
+  await fs.mkdir(path.join(root, ".auto-api-test"), { recursive: true });
+  await fs.writeFile(
+    path.join(root, ".auto-api-test", "config.json"),
+    JSON.stringify({ apiPath: "docs/apiCollects" }),
+  );
+  const noDir = spawnSync(process.execPath, [CLI, "run", flowPath, "--check"], {
+    cwd: root,
+    encoding: "utf8",
+  });
+  assert.equal(noDir.status, 2);
+  assert.match(noDir.stderr, /接口集合目录不存在/);
+
+  await fs.mkdir(path.join(root, "docs", "apiCollects"), { recursive: true });
+  await fs.writeFile(path.join(root, "docs", "apiCollects", "user-detail.md"), apiDocText());
+  const ok = spawnSync(process.execPath, [CLI, "run", flowPath, "--check"], {
+    cwd: root,
+    encoding: "utf8",
+  });
+  assert.equal(ok.status, 0);
+  assert.match(ok.stdout, /接口文档：1 个引用/);
+
+  await fs.rm(root, { recursive: true, force: true });
+});
+
+function uploadDocText({ contentType = "multipart/form-data", form = null, body = "无" } = {}) {
+  const formSection =
+    form ??
+    `${PARAM_HEADER}\n| bizType | string | 是 | 业务类型 | avatar |\n| avatar | file | 是 | 头像文件 | ./fixture.txt |`;
+  return `# 上传头像
+
+## url
+
+POST {baseUrl}/api/upload
+
+## 请求头参数
+
+${PARAM_HEADER}
+| Content-Type | string | 是 | 编码 | ${contentType} |
+
+## path 参数
+
+无
+
+## query 参数
+
+无
+
+## param 参数
+
+${formSection}
+
+## 请求体参数
+
+${body}
+
+## 响应体结构
+
+无
+
+## 响应体示例
+
+无
+
+## 断言
+
+1. assert response.body.code == 0, 上传失败
+
+## 前置操作
+
+无
+
+## 后置操作
+
+无
+`;
+}
+
+function uploadFlowText(docName) {
+  return `# upload-flow
+
+## 公共参数声明
+
+> ./params.json
+
+## 前置条件
+
+无
+
+## 测试流程
+
+### 1. 上传
+
+> ${docName}
+`;
+}
+
+async function makeUploadProject(docText) {
+  const root = await makeTempProject();
+  await fs.mkdir(path.join(root, ".auto-api-test"), { recursive: true });
+  await fs.writeFile(path.join(root, ".auto-api-test", "config.json"), JSON.stringify({ apiPath: "docs" }));
+  await fs.mkdir(path.join(root, "docs"), { recursive: true });
+  await fs.writeFile(path.join(root, "docs", "upload.md"), docText);
+  await fs.writeFile(path.join(root, "docs", "fixture.txt"), "hello");
+  await fs.writeFile(path.join(root, "params.json"), JSON.stringify({ baseUrl: "http://127.0.0.1:1" }));
+  const flowPath = path.join(root, "upload-flow.md");
+  await fs.writeFile(flowPath, uploadFlowText("upload.md"));
+  return { root, flowPath };
+}
+
+test("multipart: file 类型参数按 FormData 发送，Content-Type 交给 fetch", async () => {
+  const { root, flowPath } = await makeUploadProject(uploadDocText());
+  const calls = [];
+  const fetchImpl = async (url, init) => {
+    calls.push({ url, init });
+    return new Response(JSON.stringify({ code: 0 }), {
+      status: 200,
+      headers: { "content-type": "application/json" },
+    });
+  };
+  const result = await runTestFile(flowPath, { fetchImpl, cwd: root });
+  assert.equal(result.steps[0].status, "passed");
+  assert.equal(calls.length, 1);
+  const init = calls[0].init;
+  assert.ok(init.body instanceof FormData);
+  assert.equal(init.body.get("bizType"), "avatar");
+  const file = init.body.get("avatar");
+  assert.equal(file.name, "fixture.txt");
+  assert.equal(await file.text(), "hello");
+  assert.equal(
+    Object.keys(init.headers).some((key) => key.toLowerCase() === "content-type"),
+    false,
+  );
+  await fs.rm(root, { recursive: true, force: true });
+});
+
+test("file 类型参数要求 multipart Content-Type", async () => {
+  const { root, flowPath } = await makeUploadProject(
+    uploadDocText({ contentType: "application/x-www-form-urlencoded" }),
+  );
+  const result = await runTestFile(flowPath, {
+    cwd: root,
+    fetchImpl: async () => {
+      throw new Error("不应发送请求");
+    },
+  });
+  assert.equal(result.steps[0].status, "failed");
+  assert.match(result.steps[0].error, /是 file 类型，需要 Content-Type: multipart\/form-data/);
+  await fs.rm(root, { recursive: true, force: true });
+});
+
+test("param 参数只接受 form-urlencoded 与 multipart 的 Content-Type", async () => {
+  const { root, flowPath } = await makeUploadProject(
+    uploadDocText({
+      contentType: "application/json",
+      form: `${PARAM_HEADER}\n| bizType | string | 是 | 业务类型 | avatar |`,
+    }),
+  );
+  const result = await runTestFile(flowPath, {
+    cwd: root,
+    fetchImpl: async () => {
+      throw new Error("不应发送请求");
+    },
+  });
+  assert.equal(result.steps[0].status, "failed");
+  assert.match(result.steps[0].error, /param 参数只能配 application\/x-www-form-urlencoded 或 multipart\/form-data/);
+  await fs.rm(root, { recursive: true, force: true });
+});
+
+test("请求体参数与表单 Content-Type 冲突时报错", async () => {
+  const { root, flowPath } = await makeUploadProject(
+    uploadDocText({
+      contentType: "multipart/form-data",
+      form: "无",
+      body: `${PARAM_HEADER}\n| name | string | 是 | 名称 | demo |`,
+    }),
+  );
+  const result = await runTestFile(flowPath, {
+    cwd: root,
+    fetchImpl: async () => {
+      throw new Error("不应发送请求");
+    },
+  });
+  assert.equal(result.steps[0].status, "failed");
+  assert.match(result.steps[0].error, /请求体参数按 JSON 发送，与 Content-Type「multipart\/form-data」冲突/);
+  await fs.rm(root, { recursive: true, force: true });
+});
+
+test("--check 校验 file 类型参数指向的文件是否存在", async () => {
+  const { root, flowPath } = await makeUploadProject(uploadDocText());
+  const ok = spawnSync(process.execPath, [CLI, "run", flowPath, "--check"], { cwd: root, encoding: "utf8" });
+  assert.equal(ok.status, 0);
+  assert.match(ok.stdout, /上传文件：1 个/);
+
+  await fs.rm(path.join(root, "docs", "fixture.txt"));
+  const missing = spawnSync(process.execPath, [CLI, "run", flowPath, "--check"], { cwd: root, encoding: "utf8" });
+  assert.equal(missing.status, 2);
+  assert.match(missing.stderr, /param 参数「avatar」的文件不存在/);
+  await fs.rm(root, { recursive: true, force: true });
+});
+

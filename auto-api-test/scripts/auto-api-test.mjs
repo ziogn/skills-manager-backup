@@ -3,29 +3,32 @@ import path from "node:path";
 import process from "node:process";
 import { runTestFile, checkTestFile, collectSteps, summarize, persistParams } from "./lib/runner.mjs";
 import { writeReport, VERSION } from "./lib/report.mjs";
-import { createFlow } from "./lib/scaffold.mjs";
+import { createFlow, createApiDoc } from "./lib/scaffold.mjs";
 import { listResults } from "./lib/results.mjs";
+import { findApiConfig } from "./lib/config.mjs";
 import { TestFileError } from "./lib/parser.mjs";
 
 const USAGE = `auto-api-test — 把 Markdown 接口测试流程跑成 HTML 响应报告
 
 用法：
   node scripts/auto-api-test.mjs new <path> [流程描述] [--force]
+  node scripts/auto-api-test.mjs new-doc <path> [接口描述] [--force]
   node scripts/auto-api-test.mjs run <path> [--timeout <ms>] [--json] [--persist-params]
   node scripts/auto-api-test.mjs run <path> --check
   node scripts/auto-api-test.mjs results <path> [--json]
 
 子命令：
   new      新增测试流程 Markdown 文件；流程描述按行写「1. 名称 方法 /路径」，用「前置: ./x.md」声明前置流程
+  new-doc  新增接口文档 Markdown 文件；只写文件名时落到 .auto-api-test/config.json 的 apiPath 目录
   run      解析并执行测试流程，结果写入 Markdown 同级 response/ 目录
   results  列出该 Markdown 文件已有的全部响应结果
 
 选项：
   --timeout <ms>    单次请求超时，默认 30000
-  --check           只做静态校验，不发请求
+  --check           只做静态校验，不发请求（含接口文档引用）
   --json            输出机器可读 JSON
   --persist-params  把「=> param.xxx」写入的公共参数回写到 JSON 文件
-  --force           new 覆盖已存在文件
+  --force           new / new-doc 覆盖已存在文件
 
 退出码：0 成功；1 有步骤失败；2 用法/解析/配置错误`;
 
@@ -45,6 +48,7 @@ async function main(argv) {
     return 0;
   }
   if (command === "new") return cmdNew(rest);
+  if (command === "new-doc") return cmdNewDoc(rest);
   if (command === "run") return cmdRun(rest);
   if (command === "results") return cmdResults(rest);
   throw new UsageError(`未知子命令：${command}`);
@@ -71,6 +75,31 @@ async function cmdNew(args) {
   return 0;
 }
 
+async function cmdNewDoc(args) {
+  const { positional, flags } = parseArgs(args);
+  const target = positional[0];
+  if (!target) {
+    throw new UsageError('new-doc 需要目标路径，例如：new-doc login "用户登录"');
+  }
+  const description = positional.slice(1).join(" ");
+  const config = await findApiConfig({ cwd: process.cwd() });
+  const result = await createApiDoc({
+    target,
+    description,
+    force: Boolean(flags.force),
+    apiDir: config ? config.apiDir : null,
+  });
+  console.log(`已创建：${result.path}`);
+  console.log(`接口描述：${result.title}`);
+  if (config) {
+    console.log(`接口集合：${config.apiDir}（来自 ${config.configPath}）`);
+  } else {
+    console.log("提示：项目还没有 .auto-api-test/config.json，测试流程暂时无法引用该文档");
+  }
+  console.log(`下一步：补全 11 个二级标题，然后在测试流程里写「> ${path.basename(result.path)}」`);
+  return 0;
+}
+
 async function cmdRun(args) {
   const { positional, flags } = parseArgs(args);
   const target = positional[0];
@@ -93,6 +122,8 @@ async function cmdRun(args) {
               flowSteps: flowCount,
               preconditionSteps: preCount,
               preconditionFiles: preRefs,
+              apiDocs: result.docs.length,
+              uploads: result.uploads.length,
               params: result.paramsPath,
             },
             null,
@@ -104,6 +135,8 @@ async function cmdRun(args) {
       console.log(`校验通过：${result.absPath}`);
       console.log(`接口步骤：${preCount + flowCount} 个（测试流程 ${flowCount}，前置条件 ${preCount}）`);
       if (preRefs > 0) console.log(`前置流程：${preRefs} 个文件引用`);
+      if (result.docs.length > 0) console.log(`接口文档：${result.docs.length} 个引用`);
+      if (result.uploads.length > 0) console.log(`上传文件：${result.uploads.length} 个`);
       console.log(`公共参数：${result.paramsPath}`);
       return 0;
     } catch (err) {

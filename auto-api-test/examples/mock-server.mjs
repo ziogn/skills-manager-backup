@@ -40,6 +40,48 @@ function readJson(req) {
   });
 }
 
+function readRaw(req) {
+  return new Promise((resolve, reject) => {
+    let raw = "";
+    req.on("data", (chunk) => {
+      raw += chunk;
+    });
+    req.on("end", () => resolve(raw));
+    req.on("error", reject);
+  });
+}
+
+function readBuffer(req) {
+  return new Promise((resolve, reject) => {
+    const chunks = [];
+    req.on("data", (chunk) => chunks.push(chunk));
+    req.on("end", () => resolve(Buffer.concat(chunks)));
+    req.on("error", reject);
+  });
+}
+
+/** 极简 multipart 解析：只取字段名、文件名与大小，够示例断言用。 */
+function parseMultipart(buffer, boundary) {
+  const raw = buffer.toString("latin1");
+  const fields = {};
+  const files = [];
+  for (const part of raw.split(`--${boundary}`)) {
+    const split = part.indexOf("\r\n\r\n");
+    if (split < 0) continue;
+    const head = part.slice(0, split);
+    const body = part.slice(split + 4, part.lastIndexOf("\r\n"));
+    const name = /name="([^"]*)"/.exec(head);
+    if (!name) continue;
+    const filename = /filename="([^"]*)"/.exec(head);
+    if (filename) {
+      files.push({ name: name[1], filename: filename[1], size: Buffer.byteLength(body, "latin1") });
+    } else {
+      fields[name[1]] = Buffer.from(body, "latin1").toString("utf8");
+    }
+  }
+  return { fields, files };
+}
+
 function authorized(req) {
   return req.headers.token === TOKEN;
 }
@@ -58,6 +100,39 @@ const server = http.createServer(async (req, res) => {
         code: 0,
         message: "ok",
         data: { token: TOKEN, user: { id: 1, name: "张三" } },
+      });
+      return;
+    }
+
+    // 表单端点：验证接口文档「param 参数」按 application/x-www-form-urlencoded 发送。
+    if (req.method === "POST" && pathname === "/api/form/echo") {
+      const raw = await readRaw(req);
+      const params = new URLSearchParams(raw);
+      sendJson(res, 200, {
+        code: 0,
+        message: "ok",
+        data: {
+          echo: params.get("name"),
+          contentType: req.headers["content-type"] || "",
+          keys: [...params.keys()],
+        },
+      });
+      return;
+    }
+
+    // 上传端点：验证接口文档「param 参数」按 multipart/form-data 发送、file 类型参数读本地文件。
+    if (req.method === "POST" && pathname === "/api/upload") {
+      const contentType = req.headers["content-type"] || "";
+      const boundary = /boundary=(.+)$/.exec(contentType);
+      if (!boundary) {
+        sendJson(res, 400, { code: 400, message: "缺少 multipart boundary" });
+        return;
+      }
+      const { fields, files } = parseMultipart(await readBuffer(req), boundary[1]);
+      sendJson(res, 200, {
+        code: 0,
+        message: "ok",
+        data: { fields, files, contentType },
       });
       return;
     }

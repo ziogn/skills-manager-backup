@@ -1,10 +1,11 @@
 import fs from "node:fs/promises";
 import path from "node:path";
 import { fileURLToPath } from "node:url";
-import { parseTestFile } from "./parser.mjs";
+import { parseTestFile, parseApiDoc } from "./parser.mjs";
 
 const HERE = path.dirname(fileURLToPath(import.meta.url));
 const TEMPLATE_PATH = path.resolve(HERE, "../../templates/test-flow.md");
+const TEMPLATE_DOC_PATH = path.resolve(HERE, "../../templates/api-doc.md");
 
 /**
  * new 子命令：用 templates/test-flow.md 作为骨架，替换标题、前置条件与测试流程。
@@ -70,6 +71,45 @@ export async function createFlow({ target, description = "", force = false }) {
     preconditions: parsed.preconditions.length,
     ignored: parsed.ignored,
   };
+}
+
+/**
+ * new-doc 子命令：用 templates/api-doc.md 作为骨架，替换一级标题（接口描述）。
+ * target 只有文件名、且项目声明了 apiPath 时，落到 apiPath 目录下。
+ */
+export async function createApiDoc({ target, description = "", force = false, apiDir = null }) {
+  if (!target) {
+    throw new Error('new-doc 需要目标路径，例如：new-doc login "用户登录"');
+  }
+  let absPath;
+  if (path.isAbsolute(target)) {
+    absPath = target;
+  } else if (target.includes("/") || target.includes(path.sep)) {
+    absPath = path.resolve(target);
+  } else if (apiDir) {
+    absPath = path.resolve(apiDir, target);
+  } else {
+    absPath = path.resolve(target);
+  }
+  if (!/\.md$/i.test(absPath)) absPath += ".md";
+  if (!force && (await fileExists(absPath))) {
+    throw new Error(`文件已存在：${absPath}（如需覆盖请加 --force）`);
+  }
+
+  const title = description.trim().replace(/\s+/g, " ") || path.basename(absPath, ".md");
+  const template = await fs.readFile(TEMPLATE_DOC_PATH, "utf8");
+  const ast = parseApiDoc(template, TEMPLATE_DOC_PATH);
+  const lines = template.replace(/\r\n?/g, "\n").split("\n");
+  lines.splice(ast.titleLine, 1, `# ${title}`);
+  let output = lines.join("\n");
+  if (!output.endsWith("\n")) output += "\n";
+
+  // 生成后立即按同一套规则校验，保证 new-doc 产出的文件一定能被引用。
+  parseApiDoc(output, absPath);
+
+  await fs.mkdir(path.dirname(absPath), { recursive: true });
+  await fs.writeFile(absPath, output, "utf8");
+  return { path: absPath, title };
 }
 
 function parseDescription(description) {

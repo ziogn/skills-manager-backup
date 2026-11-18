@@ -40,6 +40,7 @@ node scripts/auto-api-test.mjs results examples/user-flow.md
 
 ```bash
 node scripts/auto-api-test.mjs new <path> [流程描述] [--force]
+node scripts/auto-api-test.mjs new-doc <path> [接口描述] [--force]
 node scripts/auto-api-test.mjs run <path> [--timeout <ms>] [--json] [--persist-params]
 node scripts/auto-api-test.mjs run <path> --check
 node scripts/auto-api-test.mjs results <path> [--json]
@@ -48,6 +49,7 @@ node scripts/auto-api-test.mjs results <path> [--json]
 | 子命令 | 参数 | 行为 |
 | - | - | - |
 | `new` | `path`、可选流程描述、`--force` | 用 `templates/test-flow.md` 生成新流程；创建同级 `params.json` 与 `response/` |
+| `new-doc` | `path`、可选接口描述、`--force` | 用 `templates/api-doc.md` 生成单接口文档；只写文件名时落到 `apiPath` 目录 |
 | `run` | `path`、`--timeout`、`--check`、`--json`、`--persist-params` | 解析并执行；报告写入同级 `response/`；`--persist-params` 回写 `=> param.xxx` 赋值 |
 | `results` | `path`、`--json` | 列出该文件的历史报告 |
 
@@ -60,6 +62,18 @@ node scripts/auto-api-test.mjs results <path> [--json]
 - 没有赋值、或赋值表达式报错/求值为 undefined 时输出 `公共参数未回写：…`，此时先看报告里该后置操作的错误，不要先怀疑开关。
 - 实现：`lib/runner.mjs` 用 `assigned` 记录赋值目标，`persistParams` 负责合并写回。
 
+## 接口集合
+
+- 配置：项目根目录 `.auto-api-test/config.json`，形如 `{"apiPath": "docs/apiCollects"}`；`apiPath` 相对该文件所在目录解析。
+- 查找：从 cwd 向上逐级找；找不到再退到测试文件所在目录向上找。没有配置时，不引用接口文档的流程照常运行。
+- 文档：一份 Markdown 一个接口，二级标题固定 11 段（`url`、`请求头参数`、`path 参数`、`query 参数`、`param 参数`、`请求体参数`、`响应体结构`、`响应体示例`、`断言`、`前置操作`、`后置操作`）。
+- `param 参数` 的编码由 `请求头参数` 的 `Content-Type` 决定：`application/x-www-form-urlencoded`（未声明时的默认）或 `multipart/form-data`；其他类型报错。
+- 上传文件：`param 参数` 里参数类型写 `file`（别名 `文件`/`upload`/`binary`），参数示例写文件路径，相对声明该行的 Markdown 文件解析；未声明 `Content-Type` 但含 `file` 参数时自动按 multipart 发送，multipart 时脚本会删掉手写的 `Content-Type` 交给 fetch 生成 boundary。
+- `--check` 会校验 `file` 参数指向的文件存在（缺失退出码 2），并输出「上传文件：N 个」；编码冲突属运行期约束，`--check` 不拦。
+- 引用：流程步骤写 `> user-detail.md`；`./`、`../` 相对流程文件，其余相对 `apiPath`，绝对路径原样。
+- 叠加：接口规格全取文档；断言与前后置操作按「文档在前、流程在后」拼接，报告里带来源徽标。
+- 实现：`lib/config.mjs` 负责配置与路径，`lib/parser.mjs` 的 `parseApiDoc` 负责文档解析，`lib/runner.mjs` 的 `mergeStepWithDoc` 负责叠加。
+
 ## 回归
 
 改完脚本或文档后，先用本地 mock 跑示例，确认 5/5 通过再跑真实流程：
@@ -67,9 +81,11 @@ node scripts/auto-api-test.mjs results <path> [--json]
 ```bash
 node examples/mock-server.mjs &
 node scripts/auto-api-test.mjs run examples/user-flow.md --persist-params
+node scripts/auto-api-test.mjs run examples/api-flow.md
+node --test scripts/test/regression.test.mjs
 ```
 
-`--persist-params` 会把 `token`、`lastOrderId` 写进 `examples/params.json`，验证完记得恢复原样。
+`--persist-params` 会把 `token`、`lastOrderId` 写进 `examples/params.json`，验证完记得恢复原样。`api-flow.md` 覆盖接口文档引用、叠加与 multipart 上传（5/5 通过），回归用例覆盖文档解析、配置查找与 `--check` 报错。
 
 ## 模块
 
@@ -80,7 +96,8 @@ node scripts/auto-api-test.mjs run examples/user-flow.md --persist-params
 | `lib/dsl.mjs` | 表达式求值、`{变量}` 替换、`param` 读写 |
 | `lib/runner.mjs` | 合并公共参数、执行前置条件与测试步骤、发请求 |
 | `lib/report.mjs` | 渲染 HTML、写入 `response/`、时间戳与重名后缀 |
-| `lib/scaffold.mjs` | `new` 子命令：从模板生成流程文件 |
+| `lib/scaffold.mjs` | `new` / `new-doc` 子命令：从模板生成流程与接口文档 |
+| `lib/config.mjs` | 接口集合配置：查找 `.auto-api-test/config.json`、校验 `apiPath`、解析文档引用路径 |
 | `lib/results.mjs` | `results` 子命令：扫描并读取历史报告 |
 
 ## HTML 模板占位符
@@ -100,6 +117,17 @@ node scripts/auto-api-test.mjs run examples/user-flow.md --persist-params
 | `{{VERSION}}` | 脚本版本 |
 
 报告文件名的时间戳固定为 `yyyyMMddHHmmss`，与展示时间格式无关。
+
+## Markdown 模板
+
+模板不是字符串占位符替换，而是先按解析器读出 AST，再按行区间替换：
+
+| 模板 | 用途 | 生成时替换 |
+| - | - | - |
+| `templates/test-flow.md` | `new` 生成测试流程 | 一级标题 → 文件名；`## 前置条件` 正文 → 前置引用；`## 测试流程` 正文 → 步骤 |
+| `templates/api-doc.md` | `new-doc` 生成接口文档 | 一级标题 → 接口描述（省略时用文件名）；11 个二级标题原样保留 |
+
+`api-doc.md` 的 11 个二级标题是解析契约，改模板时不要增删或调序；`new-doc` 生成后会立即用 `parseApiDoc` 自校验。
 
 ## 报告里的步骤折叠
 

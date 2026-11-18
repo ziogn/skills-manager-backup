@@ -1,6 +1,6 @@
 ---
 name: auto-api-test
-description: 把 Markdown 写的接口测试流程解析并执行成可归档的 HTML 响应报告：支持 run --check 静态校验、run 真实发请求、results 查看历史报告；当用户要求「按 Markdown 跑接口测试」「生成接口响应报告」「回归接口流程」时使用。
+description: 把 Markdown 写的接口测试流程解析并执行成可归档的 HTML 响应报告：支持接口集合（一份文档一个接口，流程引用并叠加断言）、run --check 静态校验、run 真实发请求、results 查看历史报告；当用户要求「按 Markdown 跑接口测试」「生成接口响应报告」「回归接口流程」「沉淀接口文档」时使用。
 ---
 
 # auto-api-test：Markdown 接口测试 → HTML 响应报告
@@ -13,6 +13,7 @@ description: 把 Markdown 写的接口测试流程解析并执行成可归档的
 - 用户要求新增或维护接口测试流程，并希望后续能重复执行。
 - 需要把一次业务流程（登录 → 查询 → 下单）的响应留档成 HTML。
 - 用户要求把登录 token 等后置赋值写进 `param.json`，供下次运行或其他工具复用。
+- 用户要求把接口规格沉淀成可复用的接口文档，让多个测试流程引用同一份接口定义。
 - 用户要求改 HTML 报告模板，让步骤可折叠、快速浏览定位。
 
 不适用：压测、并发编排、UI 测试、需要内置鉴权或重试策略的场景。
@@ -24,11 +25,12 @@ description: 把 Markdown 写的接口测试流程解析并执行成可归档的
 3. **只读模板与脚本说明**：编写阶段读 `templates/test-flow.md` 与 `scripts/README.md` 就够；DSL 可用对象与求值作用域以本文「断言 DSL」为准（含 `response.rawBody`），不要为了确认能力去通读 `scripts/lib/`。`parser.mjs`、`runner.mjs`、`dsl.mjs` 只在排查解析/断言报错或扩展能力时定点读。
 4. **写公共参数文件**：文件名可自定义（`param.json`、`params.json` 都行），放在流程 Markdown 同级目录，用 `> ./param.json` 引用。后置操作会写入的键（如 `token`）先放占位值，不要提交真实凭据。
 5. **手写流程 Markdown**：一级标题与文件名同名；三个二级标题固定；接口步骤的四级标题按 `url`、`请求头参数`、`path 参数`、`query 参数`、`请求体参数`、`断言`、`前置操作`、`后置操作` 顺序。复用登录态时，`## 前置条件` 写 `> ./owner-login.md`，后续步骤用 `{cashierToken}` 引用前置流程写入的公共参数，不要内联重复登录步骤，也不要把 token 明文写进请求头。
-6. **静态校验**：`node scripts/auto-api-test.mjs run <path> --check`，退出码 0 再发真实请求。注意 `--check` 只做解析与公共参数读取，不检查「GET 带请求体」这类运行期约束——它通过不代表能跑通。
-7. **只跑一次真实请求**：`node scripts/auto-api-test.mjs run <path>`；需要把 `=> param.xxx` 落盘时加 `--persist-params`（默认不加，避免真实 token 落盘）。每次 run 都会新增一份 HTML，不要为了看结果重复跑。
-8. **核对结果**：用 `results <path>` 列出报告，再从 HTML 里提取断言与响应文本核对；`--json` 的 `summary` 与 `steps` 也能直接看通过数。断言条数要与流程里写的一致，防止 `.size` 这类空过。
-9. **清理旧报告**：删公共参数、改流程、复跑验证都会新增 HTML；跑完删掉多余报告，只留最新一份。
-10. **交付说明**：给出报告路径、通过数；有偏差时给出实测证据与代码依据；不要静默改写用户给的方法/字段。
+6. **接口规格复用（接口集合）**：同一接口会在多个流程里出现时，先把它沉淀成接口文档——项目根目录 `.auto-api-test/config.json` 用 `apiPath` 声明文档目录，`node scripts/auto-api-test.mjs new-doc <名称> [接口描述]` 生成 11 段骨架，按 `templates/api-doc.md` 填完。流程步骤只写 `> user-detail.md` 引用，再按需叠加 `#### 断言`/`#### 前置操作`/`#### 后置操作`；引用文档的步骤不能再写 `url` 与四个参数段。接口变更只改文档一处。
+7. **静态校验**：`node scripts/auto-api-test.mjs run <path> --check`，退出码 0 再发真实请求。注意 `--check` 只做解析与公共参数读取，不检查「GET 带请求体」这类运行期约束——它通过不代表能跑通。
+8. **只跑一次真实请求**：`node scripts/auto-api-test.mjs run <path>`；需要把 `=> param.xxx` 落盘时加 `--persist-params`（默认不加，避免真实 token 落盘）。每次 run 都会新增一份 HTML，不要为了看结果重复跑。
+9. **核对结果**：用 `results <path>` 列出报告，再从 HTML 里提取断言与响应文本核对；`--json` 的 `summary` 与 `steps` 也能直接看通过数。断言条数要与流程里写的一致，防止 `.size` 这类空过。
+10. **清理旧报告**：删公共参数、改流程、复跑验证都会新增 HTML；跑完删掉多余报告，只留最新一份。
+11. **交付说明**：给出报告路径、通过数；有偏差时给出实测证据与代码依据；不要静默改写用户给的方法/字段。
 
 ## 交付前自检
 
@@ -57,19 +59,27 @@ node scripts/auto-api-test.mjs results examples/user-flow.md
 ```
 auto-api-test/
 ├── SKILL.md
+├── .auto-api-test/
+│   └── config.json            # 接口集合配置：apiPath 指向接口文档目录
 ├── scripts/
-│   ├── auto-api-test.mjs      # CLI：new / run / results
-│   ├── lib/                   # parser / dsl / runner / report / scaffold / results
+│   ├── auto-api-test.mjs      # CLI：new / new-doc / run / results
+│   ├── lib/                   # parser / dsl / runner / report / scaffold / results / config
 │   ├── package.json           # 依赖声明（无第三方依赖）
 │   └── README.md              # 脚本细节、模板占位符、扩展说明
 ├── templates/
 │   ├── response.html          # HTML 响应报告模板（步骤折叠样式与工具栏）
-│   └── test-flow.md           # Markdown 测试流程模板
+│   ├── test-flow.md           # Markdown 测试流程模板
+│   └── api-doc.md             # 单接口文档模板（11 段）
 └── examples/
     ├── mock-server.mjs        # 本地 mock（明确标注，不连真实系统）
     ├── params.json
     ├── login-flow.md
     ├── user-flow.md
+    ├── api-flow.md            # 引用接口文档并叠加断言的示例流程
+    ├── apiCollects/           # 接口文档集合（config.json 的 apiPath 指向这里）
+    │   ├── user-detail.md
+    │   ├── order-create.md
+    │   └── form-echo.md
     └── response/              # 运行后生成的 HTML 报告
 ```
 
@@ -113,6 +123,7 @@ auto-api-test/
 - 参数类型：`string`、`number`、`integer`、`boolean`、`object`、`array`、`null`（也接受 字符串/数字/整数/布尔/对象/数组）。
 - 是否必填：`是` / `否`。必填且值为空 → 该步骤失败；选填且值为空 → 不发送该参数。
 - 请求体参数名支持点号嵌套：`user.name` → `{"user":{"name":...}}`。
+- 接口规格已沉淀成接口文档时，步骤可以只写 `> 文档名.md` 引用，再叠加断言与前后置操作，见「接口集合」。
 
 ### 断言 DSL
 
@@ -206,6 +217,116 @@ auto-api-test/
 
 引用文件时 run 输出里会出现 `✓ [前置流程 owner-login.md] 1. ...`；被引用流程的后置赋值（如 `=> param.cashierToken`）对当前流程后续步骤可见，后续步骤用 `{cashierToken}` 引用即可。
 
+## 接口集合（一份文档一个接口）
+
+同一接口被多个流程复用时，把接口规格沉淀成独立文档，流程只引用、只叠加断言与前后置操作；接口变更只改文档一处。
+
+### 声明存放位置
+
+项目根目录 `.auto-api-test/config.json`：
+
+```json
+{
+  "apiPath": "docs/apiCollects"
+}
+```
+
+- `apiPath` 相对 `config.json` 所在目录解析，不同项目可以指向不同目录。
+- 查找方式：从 cwd 向上逐级找 `.auto-api-test/config.json`；找不到再退到测试文件所在目录向上找。
+- 没有配置文件时，不引用接口文档的流程照常运行；一旦有步骤写了 `> xxx.md`，就报错并提示创建方法。
+
+### 单接口文档规范
+
+一级标题是接口描述（不必与文件名同名）；二级标题固定 11 段且顺序固定：
+
+| 二级标题 | 参与执行 | 说明 |
+| - | - | - |
+| `url` | 是 | 一行，可带方法前缀：`GET {baseUrl}/api/users/{id}` |
+| `请求头参数` | 是 | 五列表格，同测试流程 |
+| `path 参数` | 是 | 同上 |
+| `query 参数` | 是 | 同上 |
+| `param 参数` | 是 | 表单参数；编码由 `请求头参数` 的 `Content-Type` 决定（urlencoded / multipart），`file` 类型读本地文件上传 |
+| `请求体参数` | 是 | JSON 请求体；与 `param 参数` 互斥 |
+| `响应体结构` | 否 | 仅作文档，五列表格 |
+| `响应体示例` | 否 | 仅作文档，围栏代码块 |
+| `断言` | 是 | 有序列表，会被引用它的步骤继承 |
+| `前置操作` | 是 | 三级标题 `### 1. 名称` + DSL |
+| `后置操作` | 是 | 同上 |
+
+- 参数段写 `无` 表示空；`响应体示例` 写 `无` 表示不提供示例。
+- 文档里的前置/后置操作用**三级**标题（测试流程里是五级），因为文档的二级标题已被 11 段占用。
+- `param 参数` 与 `请求体参数` 同时非空会报错：前者按表单发送，后者按 JSON 发送，不能混用。
+- `param 参数` 的编码方式、`file` 类型与上传文件路径见下一节。
+- 骨架用 `node scripts/auto-api-test.mjs new-doc <名称> [接口描述]` 生成，模板见 `templates/api-doc.md`。
+
+### 表单与文件上传（param 参数）
+
+`param 参数` 的编码方式由 `请求头参数` 里的 `Content-Type` 决定，不靠额外开关：
+
+| Content-Type | 编码 | 说明 |
+| - | - | - |
+| `application/x-www-form-urlencoded` | urlencoded | 未声明 Content-Type 时的默认值 |
+| `multipart/form-data` | multipart | 需要传文件时用；boundary 由脚本生成 |
+| 其他（如 `application/json`） | 报错 | `param 参数只能配 application/x-www-form-urlencoded 或 multipart/form-data` |
+
+- 未声明 `Content-Type` 但含 `file` 类型参数时，自动按 multipart 发送。
+- `file` 类型：`参数类型` 写 `file`（也接受 `文件`、`upload`、`binary`），`参数示例` 写文件路径。
+- 文件路径相对**声明该参数行的 Markdown 文件**解析（文档里的行相对文档，流程里的行相对流程），绝对路径原样使用；支持 `{param.xxx}` 模板。
+- multipart 时脚本会删掉手写的 `Content-Type` 请求头，交给 fetch 生成带 boundary 的值——手写 boundary 会导致服务端解析失败。
+- 文件不存在：`--check` 直接报错退出码 2（`param 参数「avatar」的文件不存在：<abs>`）；运行时读文件失败报步骤错误。
+- 普通字段按文本字段发送，嵌套名 `a.b` 在 multipart 里保持原样（urlencoded 才展开成 `a[b]`）。
+
+```markdown
+## 请求头参数
+
+| 参数名 | 参数类型 | 是否必填 | 参数描述 | 参数示例 |
+| - | - | - | - | - |
+| Content-Type | string | 是 | 声明 multipart | multipart/form-data |
+
+## param 参数
+
+| 参数名 | 参数类型 | 是否必填 | 参数描述 | 参数示例 |
+| - | - | - | - | - |
+| bizType | string | 是 | 业务类型 | avatar |
+| avatar | file | 是 | 头像文件，路径相对本文档 | ../fixtures/avatar.txt |
+```
+
+### 在流程里引用并叠加
+
+```markdown
+### 1. 查询用户详情
+
+> user-detail.md
+
+#### 断言
+
+1. `assert response.body.data.email != null, 邮箱为空`
+
+#### 后置操作
+
+##### 1. 记录用户名
+`response.body.data.name => param.userName`
+```
+
+- 引用写在三级标题与第一个四级标题之间，一行 `> 文件名.md`；一个步骤只能引用一个文档。
+- 解析规则：`./x.md`、`../x.md` 相对流程文件；其余相对 `apiPath` 目录；绝对路径原样使用。
+- 引用文档的步骤**不能再写** `url`、`请求头参数`、`path 参数`、`query 参数`、`请求体参数`——接口规格以文档为准；只能写 `断言`、`前置操作`、`后置操作`。
+- 叠加顺序：文档自带断言在前、流程追加在后；前置/后置操作同样「文档在前、流程在后」。报告里每条断言/操作带「文档」「流程」来源徽标。
+- 同名不冲突：断言与操作按顺序全部执行，不做去重或覆盖；要改文档里的断言就改文档，不要在流程里写一条相反的。
+- 文档与流程都没有断言时，该步骤报错「至少写一条断言」。
+
+### 校验与执行语义
+
+- `--check`：解析流程、解析被引用的接口文档、校验 `config.json` 与 `apiPath` 目录存在、校验 `file` 类型参数指向的文件存在；输出多「接口文档：N 个引用」「上传文件：N 个」。不发请求。
+- 真实 run：同上，再按文档组装请求（含 multipart）并执行叠加后的断言与前后置操作。
+- 编码冲突（`param 参数` 配了非表单 Content-Type、`file` 参数没走 multipart、`请求体参数` 配了表单 Content-Type）属于运行期约束，`--check` 不拦，退出码 `1`。
+- 报错文案与退出码（均为 `2`）：
+  - 缺配置：`未找到 .auto-api-test/config.json：引用接口文档前，请先在项目根目录创建该文件并声明 apiPath（示例：{"apiPath": "docs/apiCollects"}）`
+  - `apiPath` 缺失：`接口集合配置缺少 apiPath：<config.json>（示例：…）`
+  - 目录不存在：`接口集合目录不存在：<abs>（来自 <config.json> 的 apiPath）`
+  - 文档不存在：`接口文档不存在：<abs>（引用自 <file> 第 N 行）`
+  - 文档结构错误：`接口文档的二级标题必须依次为「…」` / `接口文档的二级标题顺序错误：第 N 个应为「…」`
+
 ## HTML 报告：步骤可展开/收起
 
 - 每个接口步骤渲染成 `<details class="step step--passed|failed" id="step-N">`，标题行是 `<summary class="step-header">`：状态徽标、`章节 序号. 名称`、方法、URL、耗时。点击标题行展开/收起。
@@ -217,6 +338,7 @@ auto-api-test/
 
 ```bash
 node scripts/auto-api-test.mjs new <path> [流程描述] [--force]
+node scripts/auto-api-test.mjs new-doc <path> [接口描述] [--force]
 node scripts/auto-api-test.mjs run <path> [--timeout <ms>] [--json] [--persist-params]
 node scripts/auto-api-test.mjs run <path> --check
 node scripts/auto-api-test.mjs results <path> [--json]
@@ -242,6 +364,15 @@ node scripts/auto-api-test.mjs results <path> [--json]
 - `前置: ./x.md` 生成前置条件引用。
 - 无法识别的行会被忽略并提示；没有可识别接口时生成一个「待补充接口」占位步骤。
 - 同时创建同级 `params.json`（不存在时，内容为 `{}`）与 `response/` 目录。
+
+### new-doc [path] [接口描述]
+
+新增接口文档。`path` 不以 `.md` 结尾时自动补全；已存在时报错，`--force` 覆盖。
+
+- 只写文件名（如 `user-detail`）且项目有 `.auto-api-test/config.json` 时，落到 `apiPath` 目录；带目录的路径按给定位置创建。
+- 一级标题取接口描述，省略时用文件名。
+- 生成后立即用 `parseApiDoc` 自校验，模板见 `templates/api-doc.md`。
+- 没有 `.auto-api-test/config.json` 时仍可创建，但会提示先声明 `apiPath`，否则流程引用不到。
 
 ### run [path]
 
@@ -293,6 +424,12 @@ node scripts/auto-api-test.mjs results <path> [--json]
 | 表头必须是… | 参数表表头固定五列 |
 | 未定义：{x} | 在 params.json 或前序步骤后置操作里补上 x |
 | 前置条件循环引用 | 检查 `> ./x.md` 的引用链 |
+| 未找到 .auto-api-test/config.json | 在项目根目录建 `.auto-api-test/config.json`，写 `{"apiPath": "docs/apiCollects"}`；`apiPath` 相对该文件所在目录 |
+| 接口集合目录不存在 | `apiPath` 指向的目录没建；先 `mkdir -p` 再放接口文档 |
+| 接口文档不存在 | 引用名相对 `apiPath` 解析；本地临时文档用 `> ./x.md` 相对流程文件 |
+| 引用接口文档的步骤不能再声明「url」 | 接口规格以文档为准；流程里只留 `断言`/`前置操作`/`后置操作` |
+| 接口文档的二级标题必须依次为… | 11 段缺段/多段/顺序错；用 `new-doc` 重新生成骨架再填 |
+| 「param 参数」与「请求体参数」不能同时使用 | 表单接口只写 `param 参数`，JSON 接口只写 `请求体参数` |
 | `GET 请求不能带请求体参数，请在 url 段首显式声明方法` | 运行期错误（退出码 1，`--check` 不拦）：在 url 段首显式声明 POST/PUT/PATCH，或删掉请求体参数；不要把 body 改成 query |
 | 用户说「xxx 没写入 param.json」 | 先按「排查：xxx 没写入 param.json」判断是脚本不回写还是流程写错，别直接改流程 |
 | 输出「公共参数未回写」 | 后置赋值没成功（表达式报错或求值为 undefined），不是开关没生效；看报告里该后置操作的错误 |
@@ -303,6 +440,8 @@ node scripts/auto-api-test.mjs results <path> [--json]
 ## 验证清单
 
 - [ ] `node scripts/auto-api-test.mjs run examples/user-flow.md` 退出码 0。
+- [ ] `node scripts/auto-api-test.mjs run examples/api-flow.md --check` 退出码 0，输出含「接口文档：3 个引用」。
+- [ ] `node scripts/auto-api-test.mjs run examples/api-flow.md` 退出码 0（4/4 通过），报告里步骤标题带「文档：<接口描述>」，断言/操作带「文档」「流程」来源徽标。
 - [ ] `examples/response/` 下生成 `user-flow-{yyyyMMddHHmmss}.html`。
 - [ ] 报告包含流程标题、请求参数、响应头、响应体。
 - [ ] 报告里每个步骤是 `<details class="step">`，点击标题可展开/收起；失败步骤默认展开；「全部展开/全部收起」可用。

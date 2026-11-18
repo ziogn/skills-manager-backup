@@ -34,6 +34,23 @@ export const STEP_SECTION_NAMES = [
   "后置操作",
 ];
 
+export const API_DOC_SECTION_NAMES = [
+  "url",
+  "请求头参数",
+  "path 参数",
+  "query 参数",
+  "param 参数",
+  "请求体参数",
+  "响应体结构",
+  "响应体示例",
+  "断言",
+  "前置操作",
+  "后置操作",
+];
+
+/** 引用接口文档的步骤里，允许叠加的段（其余接口段以文档为准）。 */
+export const DOC_OVERLAY_SECTION_NAMES = ["断言", "前置操作", "后置操作"];
+
 export const PARAM_TABLE_HEADER = ["参数名", "参数类型", "是否必填", "参数描述", "参数示例"];
 
 const STEP_SECTION_ALIASES = new Map([
@@ -70,6 +87,10 @@ const TYPE_ALIASES = new Map([
   ["list", "array"],
   ["null", "null"],
   ["空", "null"],
+  ["file", "file"],
+  ["文件", "file"],
+  ["upload", "file"],
+  ["binary", "file"],
 ]);
 
 /**
@@ -222,6 +243,137 @@ export function parseTestFile(text, filePath, options = {}) {
   };
 }
 
+/**
+ * 解析单个接口文档（一个文件一个接口）。
+ * 与 parseTestFile 的区别：H1 只作接口描述、不与文件名绑定；二级标题固定 11 段且顺序固定。
+ */
+export function parseApiDoc(text, filePath) {
+  const file = filePath ? path.resolve(filePath) : null;
+  const rawLines = String(text).replace(/\r\n?/g, "\n").split("\n");
+  const lines = stripComments(rawLines);
+  const headings = collectHeadings(lines);
+
+  if (headings.length === 0) {
+    throw new TestFileError(
+      `接口文档没有任何标题；至少需要一级标题（接口描述）与 ${API_DOC_SECTION_NAMES.length} 个二级标题`,
+      { file },
+    );
+  }
+  if (headings[0].level !== 1) {
+    throw new TestFileError("接口文档必须以一级标题（# 接口描述）开头", { file, line: headings[0].line });
+  }
+  const h1s = headings.filter((heading) => heading.level === 1);
+  if (h1s.length > 1) {
+    throw new TestFileError(`一级标题只能有一个，实际有 ${h1s.length} 个`, { file, line: h1s[1].line });
+  }
+  const h1 = h1s[0];
+
+  const tree = buildTree(headings, lines.length);
+  const h1Node = tree.children[0];
+  const h2s = h1Node.children;
+  for (const child of h2s) {
+    if (child.level !== 2) {
+      throw new TestFileError(`二级标题之前出现了 ${child.level} 级标题「${child.text}」`, {
+        file,
+        line: child.line,
+      });
+    }
+  }
+
+  const canonicalNames = h2s.map((node) => {
+    const hit = API_DOC_SECTION_NAMES.find((name) => normalizeHeading(name) === normalizeHeading(node.text));
+    return hit || null;
+  });
+  const unknown = h2s.filter((node, index) => canonicalNames[index] === null);
+  if (unknown.length > 0) {
+    throw new TestFileError(
+      `接口文档出现未知的二级标题「${unknown[0].text}」，可用：${API_DOC_SECTION_NAMES.join("、")}`,
+      { file, line: unknown[0].line },
+    );
+  }
+  if (h2s.length !== API_DOC_SECTION_NAMES.length) {
+    const missing = API_DOC_SECTION_NAMES.filter((name) => !canonicalNames.includes(name));
+    const detail = missing.length > 0 ? `缺少「${missing.join("」「")}」` : `实际有 ${h2s.length} 个`;
+    throw new TestFileError(
+      `接口文档的二级标题必须依次为「${API_DOC_SECTION_NAMES.join("」「")}」，${detail}`,
+      { file, line: h2s[0] ? h2s[0].line : h1.line },
+    );
+  }
+  for (let index = 0; index < API_DOC_SECTION_NAMES.length; index += 1) {
+    if (canonicalNames[index] !== API_DOC_SECTION_NAMES[index]) {
+      throw new TestFileError(
+        `接口文档的二级标题顺序错误：第 ${index + 1} 个应为「${API_DOC_SECTION_NAMES[index]}」，实际是「${h2s[index].text}」`,
+        { file, line: h2s[index].line },
+      );
+    }
+  }
+
+  const byName = new Map(canonicalNames.map((name, index) => [name, h2s[index]]));
+  const form = parseParamTable(byName.get("param 参数"), lines, file, "param 参数");
+  const body = parseParamTable(byName.get("请求体参数"), lines, file, "请求体参数");
+  if (form.length > 0 && body.length > 0) {
+    throw new TestFileError(
+      "「param 参数」与「请求体参数」不能同时使用：param 参数按 application/x-www-form-urlencoded 发送，请求体参数按 JSON 发送",
+      { file, line: byName.get("请求体参数").line },
+    );
+  }
+
+  return {
+    file,
+    title: h1.text,
+    titleLine: h1.line,
+    url: parseUrl(byName.get("url"), lines, file),
+    headers: parseParamTable(byName.get("请求头参数"), lines, file, "请求头参数"),
+    pathParams: parseParamTable(byName.get("path 参数"), lines, file, "path 参数"),
+    query: parseParamTable(byName.get("query 参数"), lines, file, "query 参数"),
+    form,
+    body,
+    responseSchema: parseParamTable(byName.get("响应体结构"), lines, file, "响应体结构"),
+    responseExample: parseCodeBlock(byName.get("响应体示例"), lines, file, "响应体示例"),
+    assertions: parseAssertions(byName.get("断言"), lines, file, { allowEmpty: true }),
+    preOps: parseOps(byName.get("前置操作"), lines, file, "前置操作", { level: 3 }),
+    postOps: parseOps(byName.get("后置操作"), lines, file, "后置操作", { level: 3 }),
+    sections: Object.fromEntries(h2s.map((node) => [node.text, { line: node.line, endLine: node.endLine }])),
+  };
+}
+
+/** 读取「响应体示例」里的第一个围栏代码块；写「无」表示没有示例。 */
+function parseCodeBlock(node, lines, file, sectionName) {
+  const content = contentLines(node, lines);
+  let inFence = false;
+  let marker = null;
+  let startLine = null;
+  const buffer = [];
+  for (const { text, line } of content) {
+    const trimmed = text.trim();
+    const fence = /^(`{3,}|~{3,})(.*)$/.exec(trimmed);
+    if (!inFence) {
+      if (fence) {
+        inFence = true;
+        marker = fence[1][0];
+        startLine = line;
+        continue;
+      }
+      if (trimmed === "无" || trimmed === "-") return null;
+      if (trimmed) {
+        throw new TestFileError(`「${sectionName}」必须用围栏代码块（\`\`\`）给出，或写「无」`, {
+          file,
+          line,
+        });
+      }
+      continue;
+    }
+    if (fence && fence[1][0] === marker) {
+      return { text: buffer.join("\n"), line: startLine };
+    }
+    buffer.push(text);
+  }
+  if (inFence) {
+    throw new TestFileError(`「${sectionName}」的代码块没有闭合`, { file, line: startLine });
+  }
+  return null;
+}
+
 function parseStep(node, expectedNumber, lines, file, sectionLabel) {
   const match = /^(\d+)\.\s+(.+)$/.exec(node.text);
   if (!match) {
@@ -239,6 +391,29 @@ function parseStep(node, expectedNumber, lines, file, sectionLabel) {
   }
   const name = match[2].trim();
 
+  // 步骤引用接口文档：三级标题与第一个四级标题之间的 `> xxx.md` 行。
+  const headerEnd = node.children.length > 0 ? node.children[0].line : node.endLine + 1;
+  const docRefs = [];
+  for (let index = node.line + 1; index < headerEnd; index += 1) {
+    const refMatch = /^\s*>\s*(.+?)\s*$/.exec(lines[index]);
+    if (!refMatch) continue;
+    const value = refMatch[1].replace(/^`|`$/g, "").trim();
+    if (!/\.md$/i.test(value)) {
+      throw new TestFileError(
+        `步骤引用必须是 .md 文件，实际是「${value}」；写法：> user-detail.md（相对 apiPath）或 > ./local.md（相对本文件）`,
+        { file, line: index },
+      );
+    }
+    docRefs.push({ value, line: index, file });
+  }
+  if (docRefs.length > 1) {
+    throw new TestFileError(`一个步骤只能引用一个接口文档，实际有 ${docRefs.length} 个`, {
+      file,
+      line: docRefs[1].line,
+    });
+  }
+  const docRef = docRefs[0] || null;
+
   const sections = new Map();
   let lastIndex = -1;
   for (const child of node.children) {
@@ -252,6 +427,12 @@ function parseStep(node, expectedNumber, lines, file, sectionLabel) {
     if (!canonical) {
       throw new TestFileError(
         `未知的四级标题「${child.text}」，可用：${STEP_SECTION_NAMES.join("、")}`,
+        { file, line: child.line },
+      );
+    }
+    if (docRef && !DOC_OVERLAY_SECTION_NAMES.includes(canonical)) {
+      throw new TestFileError(
+        `引用接口文档的步骤不能再声明「${canonical}」：接口规格以文档为准，流程里只能叠加「${DOC_OVERLAY_SECTION_NAMES.join("」「")}」`,
         { file, line: child.line },
       );
     }
@@ -269,11 +450,13 @@ function parseStep(node, expectedNumber, lines, file, sectionLabel) {
     sections.set(canonical, child);
   }
 
-  if (!sections.has("url")) {
-    throw new TestFileError(`接口步骤「${node.text}」缺少「#### url」`, { file, line: node.line });
-  }
-  if (!sections.has("断言")) {
-    throw new TestFileError(`接口步骤「${node.text}」缺少「#### 断言」`, { file, line: node.line });
+  if (!docRef) {
+    if (!sections.has("url")) {
+      throw new TestFileError(`接口步骤「${node.text}」缺少「#### url」`, { file, line: node.line });
+    }
+    if (!sections.has("断言")) {
+      throw new TestFileError(`接口步骤「${node.text}」缺少「#### 断言」`, { file, line: node.line });
+    }
   }
 
   return {
@@ -281,12 +464,13 @@ function parseStep(node, expectedNumber, lines, file, sectionLabel) {
     name,
     line: node.line,
     endLine: node.endLine,
-    url: parseUrl(sections.get("url"), lines, file),
-    headers: parseParamTable(sections.get("请求头参数"), lines, file, "请求头参数"),
-    pathParams: parseParamTable(sections.get("path 参数"), lines, file, "path 参数"),
-    query: parseParamTable(sections.get("query 参数"), lines, file, "query 参数"),
-    body: parseParamTable(sections.get("请求体参数"), lines, file, "请求体参数"),
-    assertions: parseAssertions(sections.get("断言"), lines, file),
+    docRef,
+    url: docRef ? null : parseUrl(sections.get("url"), lines, file),
+    headers: docRef ? [] : parseParamTable(sections.get("请求头参数"), lines, file, "请求头参数"),
+    pathParams: docRef ? [] : parseParamTable(sections.get("path 参数"), lines, file, "path 参数"),
+    query: docRef ? [] : parseParamTable(sections.get("query 参数"), lines, file, "query 参数"),
+    body: docRef ? [] : parseParamTable(sections.get("请求体参数"), lines, file, "请求体参数"),
+    assertions: sections.has("断言") ? parseAssertions(sections.get("断言"), lines, file) : [],
     preOps: sections.has("前置操作") ? parseOps(sections.get("前置操作"), lines, file, "前置操作") : [],
     postOps: sections.has("后置操作") ? parseOps(sections.get("后置操作"), lines, file, "后置操作") : [],
   };
@@ -363,18 +547,22 @@ function parseParamTable(node, lines, file, sectionName) {
       description: cells[3],
       example: cells[4],
       line: content[i].line,
+      file,
     });
   }
   return rows;
 }
 
-function parseAssertions(node, lines, file) {
+function parseAssertions(node, lines, file, options = {}) {
   const content = contentLines(node, lines);
   const items = [];
   let current = null;
   for (const { text, line } of content) {
     const trimmed = text.trim();
     if (!trimmed) continue;
+    if (options.allowEmpty && items.length === 0 && !current && (trimmed === "无" || trimmed === "-")) {
+      return [];
+    }
     const match = /^(\d+)\.\s+(.*)$/.exec(trimmed);
     if (match) {
       if (current) items.push(current);
@@ -392,6 +580,7 @@ function parseAssertions(node, lines, file) {
   }
   if (current) items.push(current);
   if (items.length === 0) {
+    if (options.allowEmpty) return [];
     throw new TestFileError("「断言」至少需要一条断言", { file, line: node.line });
   }
   items.forEach((item, index) => {
@@ -409,25 +598,27 @@ function parseAssertions(node, lines, file) {
   return items;
 }
 
-function parseOps(node, lines, file, sectionName) {
+function parseOps(node, lines, file, sectionName, options = {}) {
+  const level = options.level ?? 5;
+  const levelLabel = level === 5 ? "五" : level === 3 ? "三" : String(level);
   const ops = [];
   for (const child of node.children) {
-    if (child.level !== 5) {
+    if (child.level !== level) {
       throw new TestFileError(
-        `「${sectionName}」下只能出现五级标题（断言步骤），实际出现 ${child.level} 级标题「${child.text}」`,
+        `「${sectionName}」下只能出现${levelLabel}级标题（断言步骤），实际出现 ${child.level} 级标题「${child.text}」`,
         { file, line: child.line },
       );
     }
     const match = /^(\d+)\.\s+(.+)$/.exec(child.text);
     if (!match) {
       throw new TestFileError(
-        `「${sectionName}」下的五级标题必须带序号，例如「1. 请求正常」，实际是「${child.text}」`,
+        `「${sectionName}」下的${levelLabel}级标题必须带序号，例如「1. 请求正常」，实际是「${child.text}」`,
         { file, line: child.line },
       );
     }
     const number = Number(match[1]);
     if (number !== ops.length + 1) {
-      throw new TestFileError(`「${sectionName}」五级标题序号必须从 1 连续递增`, { file, line: child.line });
+      throw new TestFileError(`「${sectionName}」${levelLabel}级标题序号必须从 1 连续递增`, { file, line: child.line });
     }
     const statements = collectStatements(child, lines, file);
     if (statements.length === 0) {
@@ -440,9 +631,10 @@ function parseOps(node, lines, file, sectionName) {
   }
   if (ops.length === 0) {
     const first = contentLines(node, lines).find(({ text }) => text.trim() !== "");
+    if (first && (first.text.trim() === "无" || first.text.trim() === "-")) return [];
     if (first) {
       throw new TestFileError(
-        `「${sectionName}」下缺少五级标题（断言步骤），正文不能直接写 DSL；请写成「##### 1. 步骤名」`,
+        `「${sectionName}」下缺少${levelLabel}级标题（断言步骤），正文不能直接写 DSL；请写成「${"#".repeat(level)} 1. 步骤名」`,
         { file, line: first.line },
       );
     }
@@ -653,7 +845,7 @@ function parseParamType(value, file, line) {
   const type = TYPE_ALIASES.get(String(value).trim().toLowerCase());
   if (!type) {
     throw new TestFileError(
-      `未知的参数类型「${value}」，可用：string、number、integer、boolean、object、array、null`,
+      `未知的参数类型「${value}」，可用：string、number、integer、boolean、object、array、null、file`,
       { file, line },
     );
   }

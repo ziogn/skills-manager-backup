@@ -1,6 +1,6 @@
 {
   "name": "auto-api-test",
-  "version": "1.1.0",
+  "version": "1.2.0",
   "private": true,
   "type": "module",
   "description": "Parse Markdown API test flows, execute them, and render an HTML response report.",
@@ -13,6 +13,7 @@
   "scripts": {
     "mock": "node ../examples/mock-server.mjs",
     "example": "node auto-api-test.mjs run ../examples/user-flow.md",
+    "example:api": "node auto-api-test.mjs run ../examples/api-flow.md",
     "example:results": "node auto-api-test.mjs results ../examples/user-flow.md",
     "test": "node --test test/*.test.mjs"
   },
