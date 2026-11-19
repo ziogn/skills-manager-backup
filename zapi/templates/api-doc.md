@@ -1,7 +1,7 @@
 <!--
-  auto-api-test 接口文档模板：一个文件只描述一个接口。
+  zapi 接口文档模板：一个文件只描述一个接口。
 
-  - 存放位置由项目根目录 .auto-api-test/config.json 的 apiPath 决定，例如 {"apiPath": "docs/apiCollects"}。
+  - 存放位置由项目根目录 .zapi/config.json 的 apiPath 决定，例如 {"apiPath": "docs/apiCollects"}。
   - 一级标题写接口描述，不需要与文件名同名。
   - 二级标题固定 11 个且顺序不能变：url、请求头参数、path 参数、query 参数、param 参数、请求体参数、响应体结构、响应体示例、断言、前置操作、后置操作。
   - 参数表表头固定：参数名 | 参数类型 | 是否必填 | 参数描述 | 参数示例；没有内容写「无」。

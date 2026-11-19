@@ -29,9 +29,9 @@ export async function listResults(mdPath) {
       timestamp: match[1],
       suffix: match[2] ? Number(match[2]) : 0,
       size: stat.size,
-      status: readMeta(head, "auto-api-test:status") || "unknown",
-      summary: readMeta(head, "auto-api-test:summary") || "",
-      generatedAt: readMeta(head, "auto-api-test:generated-at") || "",
+      status: readMeta(head, "zapi:status") || "unknown",
+      summary: readMeta(head, "zapi:summary") || "",
+      generatedAt: readMeta(head, "zapi:generated-at") || "",
     });
   }
   items.sort((a, b) => b.timestamp.localeCompare(a.timestamp) || b.suffix - a.suffix);

@@ -10,23 +10,23 @@ import { loadReport, formatReportText, countAssertions } from "./lib/inspect.mjs
 import { findApiConfig, setConfigValue, CONFIG_KEYS, CONFIG_KEY_HINTS, CONFIG_EXAMPLE } from "./lib/config.mjs";
 import { TestFileError } from "./lib/parser.mjs";
 
-const USAGE = `auto-api-test — 把 Markdown 接口测试流程跑成 HTML 响应报告
+const USAGE = `zapi — 把 Markdown 接口测试流程跑成 HTML 响应报告
 
 用法：
-  node scripts/auto-api-test.mjs new [path] [流程描述] [--force] [--name <名称>]
-  node scripts/auto-api-test.mjs new-doc <path> [接口描述] [--force]
-  node scripts/auto-api-test.mjs set [变量名] [变量值] [--json]
-  node scripts/auto-api-test.mjs run <path> [--timeout <ms>] [--json] [--persist-params]
-  node scripts/auto-api-test.mjs run <path> --check
-  node scripts/auto-api-test.mjs results <path> [--json]
-  node scripts/auto-api-test.mjs results <path> --prune [--keep <n>]
-  node scripts/auto-api-test.mjs report <path> [--file <报告>] [--assertions] [--body] [--full] [--json]
+  node scripts/zapi.mjs new [path] [流程描述] [--force] [--name <名称>]
+  node scripts/zapi.mjs new-doc <path> [接口描述] [--force]
+  node scripts/zapi.mjs set [变量名] [变量值] [--json]
+  node scripts/zapi.mjs run <path> [--timeout <ms>] [--json] [--persist-params]
+  node scripts/zapi.mjs run <path> --check
+  node scripts/zapi.mjs results <path> [--json]
+  node scripts/zapi.mjs results <path> --prune [--keep <n>]
+  node scripts/zapi.mjs report <path> [--file <报告>] [--assertions] [--body] [--full] [--json]
 
 子命令：
   new      新增测试流程 Markdown 文件；流程描述按行写「1. 名称 方法 /路径」，用「前置: ./x.md」声明前置流程
            设置了 autoTestPath 时可以省略 path，只写流程描述，文件落到 autoTestPath 目录
-  new-doc  新增接口文档 Markdown 文件；只写文件名时落到 .auto-api-test/config.json 的 apiPath 目录
-  set      读写 .auto-api-test/config.json 的配置项（apiPath、autoTestPath）；不带参数时列出当前配置
+  new-doc  新增接口文档 Markdown 文件；只写文件名时落到 .zapi/config.json 的 apiPath 目录
+  set      读写 .zapi/config.json 的配置项（apiPath、autoTestPath）；不带参数时列出当前配置
   run      解析并执行测试流程，结果写入 Markdown 同级 response/ 目录
   results  列出该 Markdown 文件已有的全部响应结果
   report   读取最新（或指定）HTML 报告，打印步骤、断言与响应摘要，不必打开 HTML
@@ -111,7 +111,7 @@ async function cmdNew(args) {
   if (result.ignored.length > 0) {
     console.log(`未识别的描述行（已忽略）：${result.ignored.join("；")}`);
   }
-  console.log(`下一步：编辑 Markdown 后运行 node scripts/auto-api-test.mjs run ${result.path}`);
+  console.log(`下一步：编辑 Markdown 后运行 node scripts/zapi.mjs run ${result.path}`);
   return 0;
 }
 
@@ -181,9 +181,9 @@ async function cmdSet(args) {
       return 0;
     }
     if (!config) {
-      console.log("当前项目还没有 .auto-api-test/config.json");
-      console.log('设置方式：node scripts/auto-api-test.mjs set apiPath "docs/apiCollects"');
-      console.log('          node scripts/auto-api-test.mjs set autoTestPath "tests/api"');
+      console.log("当前项目还没有 .zapi/config.json");
+      console.log('设置方式：node scripts/zapi.mjs set apiPath "docs/apiCollects"');
+      console.log('          node scripts/zapi.mjs set autoTestPath "tests/api"');
       return 0;
     }
     console.log(`配置文件：${config.configPath}`);
@@ -213,7 +213,7 @@ async function cmdSet(args) {
     }
     if (!value) {
       console.log(`${name}：未设置（配置文件：${config ? config.configPath : "无"}）`);
-      console.log(`设置方式：node scripts/auto-api-test.mjs set ${name} "<值>"`);
+      console.log(`设置方式：node scripts/zapi.mjs set ${name} "<值>"`);
       return 0;
     }
     const resolved = name === "apiPath" ? config.apiDir : config.autoTestDir;
@@ -243,7 +243,7 @@ async function cmdSet(args) {
     console.log(`提示：目录还不存在，运行前请先创建：mkdir -p "${resolved}"`);
   }
   if (name === "autoTestPath") {
-    console.log('下一步：new 只写流程描述即可，例如 node scripts/auto-api-test.mjs new "1. 登录 POST /api/auth/login"');
+    console.log('下一步：new 只写流程描述即可，例如 node scripts/zapi.mjs new "1. 登录 POST /api/auth/login"');
   }
   return 0;
 }
@@ -279,7 +279,7 @@ async function cmdNewDoc(args) {
   if (config) {
     console.log(`接口集合：${config.apiDir}（来自 ${config.configPath}）`);
   } else {
-    console.log("提示：项目还没有 .auto-api-test/config.json，测试流程暂时无法引用该文档");
+    console.log("提示：项目还没有 .zapi/config.json，测试流程暂时无法引用该文档");
   }
   console.log(`下一步：补全 11 个二级标题，然后在测试流程里写「> ${path.basename(result.path)}」`);
   return 0;

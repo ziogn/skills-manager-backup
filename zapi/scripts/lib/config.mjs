@@ -4,12 +4,12 @@ import path from "node:path";
 import { TestFileError } from "./parser.mjs";
 
 /**
- * 项目配置：项目根目录 .auto-api-test/config.json
+ * 项目配置：项目根目录 .zapi/config.json
  * 形如 { "apiPath": "docs/apiCollects", "autoTestPath": "tests/api" }
  * 两个路径都相对 config.json 所在目录解析。
  */
 
-export const CONFIG_DIR = ".auto-api-test";
+export const CONFIG_DIR = ".zapi";
 export const CONFIG_FILE = "config.json";
 export const CONFIG_EXAMPLE = '{"apiPath": "docs/apiCollects", "autoTestPath": "tests/api"}';
 export const CONFIG_KEYS = ["apiPath", "autoTestPath"];
@@ -81,7 +81,7 @@ async function walkUp(start) {
 }
 
 /**
- * 从 cwd 向上查找 .auto-api-test/config.json；找不到再退到测试文件所在目录向上查找。
+ * 从 cwd 向上查找 .zapi/config.json；找不到再退到测试文件所在目录向上查找。
  * 返回 null 表示项目没有声明配置。
  * 配置里只写了 autoTestPath、没写 apiPath 时同样返回（apiPath/apiDir 为 null），
  * 需要接口文档的能力再调用 requireApiConfig 校验。
@@ -128,7 +128,7 @@ export async function assertApiDir(config) {
 }
 
 /**
- * set 子命令：把配置项写进 .auto-api-test/config.json。
+ * set 子命令：把配置项写进 .zapi/config.json。
  * 已有配置就写最近的一份（保留其他键），没有就在 cwd 下新建。
  */
 export async function setConfigValue({ name, value, cwd = process.cwd() }) {

@@ -14,7 +14,7 @@ function sendJson(res, status, payload) {
   res.writeHead(status, {
     "Content-Type": "application/json; charset=utf-8",
     "Content-Length": Buffer.byteLength(body),
-    "X-Mock-Server": "auto-api-test",
+    "X-Mock-Server": "zapi",
   });
   res.end(body);
 }

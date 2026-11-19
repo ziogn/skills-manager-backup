@@ -2,7 +2,7 @@ import path from "node:path";
 
 /**
  * Markdown 测试文件解析器。
- * 只解析 auto-api-test 约定的章节结构，不做通用 Markdown 解析。
+ * 只解析 zapi 约定的章节结构，不做通用 Markdown 解析。
  */
 
 export class TestFileError extends Error {

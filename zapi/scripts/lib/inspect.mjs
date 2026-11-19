@@ -4,11 +4,11 @@ import { listResults } from "./results.mjs";
 
 /**
  * report 子命令：读取 HTML 报告里内嵌的结构化数据，打印步骤、断言与响应摘要。
- * 报告由 lib/report.mjs 写入 <script type="application/json" id="auto-api-test-data">，
+ * 报告由 lib/report.mjs 写入 <script type="application/json" id="zapi-data">，
  * 这里不解析 HTML 结构，避免样式改动导致读取失败。
  */
 
-const DATA_RE = /<script type="application\/json" id="auto-api-test-data">([\s\S]*?)<\/script>/;
+const DATA_RE = /<script type="application\/json" id="zapi-data">([\s\S]*?)<\/script>/;
 
 export class ReportError extends Error {
   constructor(message) {
@@ -75,9 +75,9 @@ function readMeta(html) {
   const title = /<title>([^<]*)<\/title>/i.exec(html);
   return {
     flow: title ? title[1].replace(/\s*·\s*接口测试报告\s*$/, "") : null,
-    status: meta("auto-api-test:status"),
-    summaryText: meta("auto-api-test:summary"),
-    generatedAt: meta("auto-api-test:generated-at"),
+    status: meta("zapi:status"),
+    summaryText: meta("zapi:summary"),
+    generatedAt: meta("zapi:generated-at"),
   };
 }
 

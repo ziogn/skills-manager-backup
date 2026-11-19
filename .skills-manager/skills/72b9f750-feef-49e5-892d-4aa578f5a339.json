@@ -1,8 +1,8 @@
 {
   "schema_version": 1,
   "skill_id": "72b9f750-feef-49e5-892d-4aa578f5a339",
-  "path": "auto-api-test",
-  "path_key": "auto-api-test",
+  "path": "zapi",
+  "path_key": "zapi",
   "enabled": true,
   "tags": [],
   "source": {

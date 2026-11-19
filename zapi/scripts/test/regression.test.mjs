@@ -11,7 +11,7 @@ import { findApiConfig, requireApiConfig, resolveDocPath, setConfigValue } from 
 import { mergeStepWithDoc, runTestFile, summarize } from "../lib/runner.mjs";
 import { renderReport } from "../lib/report.mjs";
 
-const CLI = fileURLToPath(new URL("../auto-api-test.mjs", import.meta.url));
+const CLI = fileURLToPath(new URL("../zapi.mjs", import.meta.url));
 const FENCE = "```";
 const PARAM_HEADER = "| 参数名 | 参数类型 | 是否必填 | 参数描述 | 参数示例 |\n| - | - | - | - | - |";
 
@@ -36,7 +36,7 @@ function apiDocText({ order = null, form = "无", body = "无" } = {}) {
 }
 
 async function makeTempProject() {
-  return fs.mkdtemp(path.join(os.tmpdir(), "auto-api-test-"));
+  return fs.mkdtemp(path.join(os.tmpdir(), "zapi-"));
 }
 
 test("parseOps rejects raw DSL without ##### headings", () => {
@@ -190,9 +190,9 @@ test("mergeStepWithDoc puts doc assertions and ops before flow ones", () => {
 
 test("findApiConfig walks up from a nested directory", async () => {
   const root = await makeTempProject();
-  await fs.mkdir(path.join(root, ".auto-api-test"), { recursive: true });
+  await fs.mkdir(path.join(root, ".zapi"), { recursive: true });
   await fs.writeFile(
-    path.join(root, ".auto-api-test", "config.json"),
+    path.join(root, ".zapi", "config.json"),
     JSON.stringify({ apiPath: "docs/apiCollects" }),
   );
   const nested = path.join(root, "a", "b", "c");
@@ -207,7 +207,7 @@ test("requireApiConfig explains how to create the config", async () => {
   const root = await makeTempProject();
   await assert.rejects(
     () => requireApiConfig({ cwd: root }),
-    (err) => err instanceof TestFileError && /未找到 \.auto-api-test\/config\.json/.test(err.message),
+    (err) => err instanceof TestFileError && /未找到 \.zapi\/config\.json/.test(err.message),
   );
   await fs.rm(root, { recursive: true, force: true });
 });
@@ -253,11 +253,11 @@ test("--check reports doc references and fails without config.json", async () =>
     encoding: "utf8",
   });
   assert.equal(missing.status, 2);
-  assert.match(missing.stderr, /未找到 \.auto-api-test\/config\.json/);
+  assert.match(missing.stderr, /未找到 \.zapi\/config\.json/);
 
-  await fs.mkdir(path.join(root, ".auto-api-test"), { recursive: true });
+  await fs.mkdir(path.join(root, ".zapi"), { recursive: true });
   await fs.writeFile(
-    path.join(root, ".auto-api-test", "config.json"),
+    path.join(root, ".zapi", "config.json"),
     JSON.stringify({ apiPath: "docs/apiCollects" }),
   );
   const noDir = spawnSync(process.execPath, [CLI, "run", flowPath, "--check"], {
@@ -353,8 +353,8 @@ function uploadFlowText(docName) {
 
 async function makeUploadProject(docText) {
   const root = await makeTempProject();
-  await fs.mkdir(path.join(root, ".auto-api-test"), { recursive: true });
-  await fs.writeFile(path.join(root, ".auto-api-test", "config.json"), JSON.stringify({ apiPath: "docs" }));
+  await fs.mkdir(path.join(root, ".zapi"), { recursive: true });
+  await fs.writeFile(path.join(root, ".zapi", "config.json"), JSON.stringify({ apiPath: "docs" }));
   await fs.mkdir(path.join(root, "docs"), { recursive: true });
   await fs.writeFile(path.join(root, "docs", "upload.md"), docText);
   await fs.writeFile(path.join(root, "docs", "fixture.txt"), "hello");
@@ -535,9 +535,9 @@ ${section}
 
 async function makeOverrideProject({ doc, section, params = {} }) {
   const root = await makeTempProject();
-  await fs.mkdir(path.join(root, ".auto-api-test"), { recursive: true });
+  await fs.mkdir(path.join(root, ".zapi"), { recursive: true });
   await fs.writeFile(
-    path.join(root, ".auto-api-test", "config.json"),
+    path.join(root, ".zapi", "config.json"),
     JSON.stringify({ apiPath: "docs" }),
   );
   await fs.mkdir(path.join(root, "docs"), { recursive: true });
@@ -742,7 +742,7 @@ test("报告内嵌结构化数据，断言明细可直接解析", async () => {
     ],
     summary: { total: 1, passed: 0, failed: 1, durationMs: 5, assertions: { total: 2, passed: 1, failed: 1 } },
   });
-  const match = /<script type="application\/json" id="auto-api-test-data">([\s\S]*?)<\/script>/.exec(html);
+  const match = /<script type="application\/json" id="zapi-data">([\s\S]*?)<\/script>/.exec(html);
   assert.ok(match, "报告应包含内嵌数据");
   const data = JSON.parse(match[1]);
   assert.equal(data.flow, "内嵌数据");
@@ -786,7 +786,7 @@ test("report 子命令读取指定 HTML 报告并返回失败退出码", async (
   const file = path.join(root, "demo-20260101000000.html");
   await fs.writeFile(
     file,
-    `<html><body><script type="application/json" id="auto-api-test-data">${JSON.stringify(payload)}</script></body></html>`,
+    `<html><body><script type="application/json" id="zapi-data">${JSON.stringify(payload)}</script></body></html>`,
   );
   const result = spawnSync(process.execPath, [CLI, "report", file], { encoding: "utf8" });
   assert.equal(result.status, 1);
@@ -861,7 +861,7 @@ test("report 兼容没有内嵌数据的旧报告", async () => {
   const file = path.join(root, "old-20260101000000.html");
   await fs.writeFile(
     file,
-    '<html><head><title>old · 接口测试报告</title><meta name="auto-api-test:status" content="passed"><meta name="auto-api-test:summary" content="2/2 通过"><meta name="auto-api-test:generated-at" content="2026-01-01 00:00:00"></head><body></body></html>',
+    '<html><head><title>old · 接口测试报告</title><meta name="zapi:status" content="passed"><meta name="zapi:summary" content="2/2 通过"><meta name="zapi:generated-at" content="2026-01-01 00:00:00"></head><body></body></html>',
   );
   const result = spawnSync(process.execPath, [CLI, "report", file], { encoding: "utf8" });
   assert.equal(result.status, 0);
@@ -880,16 +880,16 @@ test("summarize 统计断言通过数", () => {
 
 test("setConfigValue 保留已有配置项并解析目录", async () => {
   const root = await makeTempProject();
-  await fs.mkdir(path.join(root, ".auto-api-test"), { recursive: true });
+  await fs.mkdir(path.join(root, ".zapi"), { recursive: true });
   await fs.writeFile(
-    path.join(root, ".auto-api-test", "config.json"),
+    path.join(root, ".zapi", "config.json"),
     JSON.stringify({ apiPath: "docs/apiCollects" }),
   );
   const config = await setConfigValue({ name: "autoTestPath", value: "tests/api", cwd: root });
   assert.equal(config.raw.apiPath, "docs/apiCollects");
   assert.equal(config.raw.autoTestPath, "tests/api");
   assert.equal(config.autoTestDir, path.join(root, "tests", "api"));
-  const saved = JSON.parse(await fs.readFile(path.join(root, ".auto-api-test", "config.json"), "utf8"));
+  const saved = JSON.parse(await fs.readFile(path.join(root, ".zapi", "config.json"), "utf8"));
   assert.deepEqual(saved, { apiPath: "docs/apiCollects", autoTestPath: "tests/api" });
   await assert.rejects(
     () => setConfigValue({ name: "unknown", value: "x", cwd: root }),
@@ -911,7 +911,7 @@ test("set 子命令写入配置并列出当前值", async () => {
   assert.equal(created.status, 0);
   assert.match(created.stdout, /已设置：autoTestPath = tests\/api/);
   assert.match(created.stdout, /目录还不存在/);
-  const saved = JSON.parse(await fs.readFile(path.join(root, ".auto-api-test", "config.json"), "utf8"));
+  const saved = JSON.parse(await fs.readFile(path.join(root, ".zapi", "config.json"), "utf8"));
   assert.deepEqual(saved, { autoTestPath: "tests/api" });
 
   const second = spawnSync(process.execPath, [CLI, "set", "apiPath", "docs/apiCollects"], {
@@ -919,7 +919,7 @@ test("set 子命令写入配置并列出当前值", async () => {
     encoding: "utf8",
   });
   assert.equal(second.status, 0);
-  const merged = JSON.parse(await fs.readFile(path.join(root, ".auto-api-test", "config.json"), "utf8"));
+  const merged = JSON.parse(await fs.readFile(path.join(root, ".zapi", "config.json"), "utf8"));
   assert.deepEqual(merged, { autoTestPath: "tests/api", apiPath: "docs/apiCollects" });
 
   const listed = spawnSync(process.execPath, [CLI, "set"], { cwd: root, encoding: "utf8" });
@@ -941,9 +941,9 @@ test("set 子命令写入配置并列出当前值", async () => {
 
 test("new 设置 autoTestPath 后可只写流程描述", async () => {
   const root = await makeTempProject();
-  await fs.mkdir(path.join(root, ".auto-api-test"), { recursive: true });
+  await fs.mkdir(path.join(root, ".zapi"), { recursive: true });
   await fs.writeFile(
-    path.join(root, ".auto-api-test", "config.json"),
+    path.join(root, ".zapi", "config.json"),
     JSON.stringify({ autoTestPath: "tests/api" }),
   );
   const result = spawnSync(process.execPath, [CLI, "new", "1. 登录 POST /api/auth/login"], {
@@ -963,9 +963,9 @@ test("new 设置 autoTestPath 后可只写流程描述", async () => {
 
 test("new 设置 autoTestPath 后裸文件名落到默认目录，显式路径不受影响", async () => {
   const root = await makeTempProject();
-  await fs.mkdir(path.join(root, ".auto-api-test"), { recursive: true });
+  await fs.mkdir(path.join(root, ".zapi"), { recursive: true });
   await fs.writeFile(
-    path.join(root, ".auto-api-test", "config.json"),
+    path.join(root, ".zapi", "config.json"),
     JSON.stringify({ autoTestPath: "tests/api" }),
   );
   const named = spawnSync(process.execPath, [CLI, "new", "login-flow", "1. 登录 POST /api/auth/login"], {
@@ -1005,9 +1005,9 @@ test("new 未设置 autoTestPath 时只写描述会提示先 set", async () => {
 
 test("new-doc 在配置缺少 apiPath 时给出明确错误", async () => {
   const root = await makeTempProject();
-  await fs.mkdir(path.join(root, ".auto-api-test"), { recursive: true });
+  await fs.mkdir(path.join(root, ".zapi"), { recursive: true });
   await fs.writeFile(
-    path.join(root, ".auto-api-test", "config.json"),
+    path.join(root, ".zapi", "config.json"),
     JSON.stringify({ autoTestPath: "tests/api" }),
   );
   const result = spawnSync(process.execPath, [CLI, "new-doc", "login", "用户登录"], {

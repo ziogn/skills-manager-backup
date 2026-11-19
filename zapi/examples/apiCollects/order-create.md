@@ -45,7 +45,7 @@ POST {baseUrl}/api/orders
 {
   "code": 0,
   "message": "ok",
-  "data": { "orderId": "ORD-0001", "userId": 1, "amount": 30, "remark": "auto-api-test 示例订单" }
+  "data": { "orderId": "ORD-0001", "userId": 1, "amount": 30, "remark": "zapi 示例订单" }
 }
 ```
 

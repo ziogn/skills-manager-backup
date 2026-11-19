@@ -1,0 +1,23 @@
+{
+  "name": "zapi",
+  "version": "1.4.0",
+  "private": true,
+  "type": "module",
+  "description": "Parse Markdown API test flows, execute them, and render an HTML response report.",
+  "engines": {
+    "node": ">=18.17"
+  },
+  "bin": {
+    "zapi": "./zapi.mjs"
+  },
+  "scripts": {
+    "mock": "node ../examples/mock-server.mjs",
+    "example": "node zapi.mjs run ../examples/user-flow.md",
+    "example:api": "node zapi.mjs run ../examples/api-flow.md",
+    "example:results": "node zapi.mjs results ../examples/user-flow.md",
+    "example:report": "node zapi.mjs report ../examples/user-flow.md",
+    "example:prune": "node zapi.mjs results ../examples/user-flow.md --prune",
+    "test": "node --test test/*.test.mjs"
+  },
+  "dependencies": {}
+}

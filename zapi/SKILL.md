@@ -1,9 +1,9 @@
 ---
-name: auto-api-test
+name: zapi
 description: 把 Markdown 写的接口测试流程解析并执行成可归档的 HTML 响应报告：支持接口集合（一份文档一个接口，流程引用并叠加断言）、set 读写 apiPath/autoTestPath 配置、new 按 autoTestPath 落盘、run --check 静态校验、run 真实发请求、results 查看/清理历史报告、report 直接读报告断言明细；当用户要求「按 Markdown 跑接口测试」「生成接口响应报告」「回归接口流程」「沉淀接口文档」时使用。
 ---
 
-# auto-api-test：Markdown 接口测试 → HTML 响应报告
+# zapi：Markdown 接口测试 → HTML 响应报告
 
 把一份按固定章节写的 Markdown 测试流程解析成真实 HTTP 请求，按顺序跑完前置条件与测试步骤，把每一步的请求参数、响应头、响应体、断言结果渲染成可直接归档的 HTML；报告里的每个步骤可展开/收起，失败步骤默认展开，便于快速定位。
 
@@ -25,9 +25,9 @@ description: 把 Markdown 写的接口测试流程解析并执行成可归档的
 3. **只读模板与脚本说明**：编写阶段读 `templates/test-flow.md` 与 `scripts/README.md` 就够；DSL 可用对象与求值作用域以本文「断言 DSL」为准（含 `response.rawBody`），不要为了确认能力去通读 `scripts/lib/`。`parser.mjs`、`runner.mjs`、`dsl.mjs` 只在排查解析/断言报错或扩展能力时定点读。
 4. **写公共参数文件**：文件名可自定义（`param.json`、`params.json` 都行），放在流程 Markdown 同级目录，用 `> ./param.json` 引用。后置操作会写入的键（如 `token`）先放占位值，不要提交真实凭据。
 5. **手写流程 Markdown**：一级标题与文件名同名；三个二级标题固定；接口步骤的四级标题按 `url`、`请求头参数`、`path 参数`、`query 参数`、`param 参数`、`请求体参数`、`断言`、`前置操作`、`后置操作` 顺序。复用登录态时，`## 前置条件` 写 `> ./owner-login.md`，后续步骤用 `{cashierToken}` 引用前置流程写入的公共参数，不要内联重复登录步骤，也不要把 token 明文写进请求头。
-6. **接口规格复用（接口集合）**：同一接口会在多个流程里出现时，先把它沉淀成接口文档——项目根目录 `.auto-api-test/config.json` 用 `apiPath` 声明文档目录、用 `autoTestPath` 声明测试流程默认目录（`set` 子命令写入），`node scripts/auto-api-test.mjs new-doc <名称> [接口描述]` 生成 11 段骨架，按 `templates/api-doc.md` 填完。流程步骤只写 `> user-detail.md` 引用，再按需叠加 `#### 断言`/`#### 前置操作`/`#### 后置操作`；参数段可按参数名覆盖文档里的同名行（见「接口集合」）。引用文档的步骤不能再写 `url`。接口变更只改文档一处。
-7. **静态校验**：`node scripts/auto-api-test.mjs run <path> --check`，退出码 0 再发真实请求。注意 `--check` 只做解析与公共参数读取，不检查「GET 带请求体」这类运行期约束——它通过不代表能跑通。输出里的「提示：」是断言写法告警（如 `.size` 恒真），不阻断运行，但应改掉再跑。
-8. **只跑一次真实请求**：`node scripts/auto-api-test.mjs run <path>`；需要把 `=> param.xxx` 落盘时加 `--persist-params`（默认不加，避免真实 token 落盘）。每次 run 都会新增一份 HTML，不要为了看结果重复跑。
+6. **接口规格复用（接口集合）**：同一接口会在多个流程里出现时，先把它沉淀成接口文档——项目根目录 `.zapi/config.json` 用 `apiPath` 声明文档目录、用 `autoTestPath` 声明测试流程默认目录（`set` 子命令写入），`node scripts/zapi.mjs new-doc <名称> [接口描述]` 生成 11 段骨架，按 `templates/api-doc.md` 填完。流程步骤只写 `> user-detail.md` 引用，再按需叠加 `#### 断言`/`#### 前置操作`/`#### 后置操作`；参数段可按参数名覆盖文档里的同名行（见「接口集合」）。引用文档的步骤不能再写 `url`。接口变更只改文档一处。
+7. **静态校验**：`node scripts/zapi.mjs run <path> --check`，退出码 0 再发真实请求。注意 `--check` 只做解析与公共参数读取，不检查「GET 带请求体」这类运行期约束——它通过不代表能跑通。输出里的「提示：」是断言写法告警（如 `.size` 恒真），不阻断运行，但应改掉再跑。
+8. **只跑一次真实请求**：`node scripts/zapi.mjs run <path>`；需要把 `=> param.xxx` 落盘时加 `--persist-params`（默认不加，避免真实 token 落盘）。每次 run 都会新增一份 HTML，不要为了看结果重复跑。
 9. **核对结果**：用 `report <path>` 直接读最新报告，输出步骤、断言通过数与失败断言/响应体，不必打开 HTML；`report <path> --json` 拿结构化数据，`--assertions`/`--body`/`--full` 展开全部断言/响应体/不截断。断言条数要与流程里写的一致，防止 `.size` 这类空过。
 10. **清理旧报告**：删公共参数、改流程、复跑验证都会新增 HTML；跑完用 `results <path> --prune` 只留最新一份（`--keep N` 指定份数，`--keep 0` 清空）。
 11. **交付说明**：给出报告路径、通过数；有偏差时给出实测证据与代码依据；不要静默改写用户给的方法/字段。
@@ -47,16 +47,16 @@ description: 把 Markdown 写的接口测试流程解析并执行成可归档的
 node examples/mock-server.mjs
 
 # 2. 运行示例流程
-node scripts/auto-api-test.mjs run examples/user-flow.md
+node scripts/zapi.mjs run examples/user-flow.md
 
 # 3. 查看历史结果
-node scripts/auto-api-test.mjs results examples/user-flow.md
+node scripts/zapi.mjs results examples/user-flow.md
 
 # 4. 直接读最新报告的断言明细（不必打开 HTML）
-node scripts/auto-api-test.mjs report examples/user-flow.md
+node scripts/zapi.mjs report examples/user-flow.md
 
 # 5. 只保留最新一份报告
-node scripts/auto-api-test.mjs results examples/user-flow.md --prune
+node scripts/zapi.mjs results examples/user-flow.md --prune
 ```
 
 脚本零第三方依赖，Node.js ≥ 18.17（内置 fetch）。依赖声明见 `scripts/package.json`。
@@ -64,12 +64,12 @@ node scripts/auto-api-test.mjs results examples/user-flow.md --prune
 ## 目录结构
 
 ```
-auto-api-test/
+zapi/
 ├── SKILL.md
-├── .auto-api-test/
+├── .zapi/
 │   └── config.json            # 项目配置：apiPath 指向接口文档目录，autoTestPath 指向测试流程默认目录
 ├── scripts/
-│   ├── auto-api-test.mjs      # CLI：new / new-doc / set / run / results / report
+│   ├── zapi.mjs               # CLI：new / new-doc / set / run / results / report
 │   ├── lib/                   # parser / dsl / runner / report / inspect / scaffold / results / config
 │   ├── package.json           # 依赖声明（无第三方依赖）
 │   └── README.md              # 脚本细节、模板占位符、扩展说明
@@ -230,7 +230,7 @@ auto-api-test/
 
 ### 声明存放位置
 
-项目根目录 `.auto-api-test/config.json`：
+项目根目录 `.zapi/config.json`：
 
 ```json
 {
@@ -242,7 +242,7 @@ auto-api-test/
 - `apiPath`：接口文档目录，`new-doc` 只写文件名时的落点，流程里 `> xxx.md` 的解析基准。
 - `autoTestPath`：测试流程默认目录，`new` 省略 path（只写流程描述或裸文件名）时的落点。
 - 两个键都相对 `config.json` 所在目录解析，不同项目可以指向不同目录；只写其中一个也能工作。
-- 查找方式：从 cwd 向上逐级找 `.auto-api-test/config.json`；找不到再退到测试文件所在目录向上找。
+- 查找方式：从 cwd 向上逐级找 `.zapi/config.json`；找不到再退到测试文件所在目录向上找。
 - 没有配置文件时，不引用接口文档的流程照常运行；一旦有步骤写了 `> xxx.md`，就报错并提示创建方法。
 
 ### 单接口文档规范
@@ -267,7 +267,7 @@ auto-api-test/
 - 文档里的前置/后置操作用**三级**标题（测试流程里是五级），因为文档的二级标题已被 11 段占用。
 - `param 参数` 与 `请求体参数` 同时非空会报错：前者按表单发送，后者按 JSON 发送，不能混用。
 - `param 参数` 的编码方式、`file` 类型与上传文件路径见下一节。
-- 骨架用 `node scripts/auto-api-test.mjs new-doc <名称> [接口描述]` 生成，模板见 `templates/api-doc.md`。
+- 骨架用 `node scripts/zapi.mjs new-doc <名称> [接口描述]` 生成，模板见 `templates/api-doc.md`。
 
 ### 表单与文件上传（param 参数）
 
@@ -334,7 +334,7 @@ auto-api-test/
 - 真实 run：同上，再按文档组装请求（含 multipart）并执行叠加后的断言与前后置操作。
 - 编码冲突（`param 参数` 配了非表单 Content-Type、`file` 参数没走 multipart、`请求体参数` 配了表单 Content-Type）属于运行期约束，`--check` 不拦，退出码 `1`。
 - 报错文案与退出码（均为 `2`）：
-  - 缺配置：`未找到 .auto-api-test/config.json：引用接口文档前，请先在项目根目录创建该文件并声明 apiPath（示例：{"apiPath": "docs/apiCollects"}）`
+  - 缺配置：`未找到 .zapi/config.json：引用接口文档前，请先在项目根目录创建该文件并声明 apiPath（示例：{"apiPath": "docs/apiCollects"}）`
   - `apiPath` 缺失：`接口集合配置缺少 apiPath：<config.json>（示例：…）`
   - 目录不存在：`接口集合目录不存在：<abs>（来自 <config.json> 的 apiPath）`
   - 文档不存在：`接口文档不存在：<abs>（引用自 <file> 第 N 行）`
@@ -345,20 +345,20 @@ auto-api-test/
 - 每个接口步骤渲染成 `<details class="step step--passed|failed" id="step-N">`，标题行是 `<summary class="step-header">`：状态徽标、`章节 序号. 名称`、方法、URL、耗时。点击标题行展开/收起。
 - 通过步骤默认收起，失败步骤带 `open` 默认展开；顶部工具栏有「全部展开 / 全部收起」，打印前自动全部展开、打印后恢复。
 - 改样式只改 `templates/response.html`（`.step`、`.step-header`、`.toolbar` 与末尾脚本）；改步骤结构要同步 `scripts/lib/report.mjs` 的 `renderStep`，`<details>` 与 `<summary>` 必须成对，`{{STEPS}}` 占位符契约不变。
-- 报告末尾内嵌一份结构化数据：`<script type="application/json" id="auto-api-test-data">{{DATA}}</script>`，由 `report` 子命令读取；改报告字段时同步 `scripts/lib/report.mjs` 的 `buildReportData` 与 `scripts/lib/inspect.mjs`。`{{DATA}}` 占位符契约不变，旧报告没有它时 `report` 退回读 meta 标签并提示重新 run。
+- 报告末尾内嵌一份结构化数据：`<script type="application/json" id="zapi-data">{{DATA}}</script>`，由 `report` 子命令读取；改报告字段时同步 `scripts/lib/report.mjs` 的 `buildReportData` 与 `scripts/lib/inspect.mjs`。`{{DATA}}` 占位符契约不变，旧报告没有它时 `report` 退回读 meta 标签并提示重新 run。
 - 验证：跑 `examples/user-flow.md` 后打开报告，5 个步骤都能折叠；故意让一步失败，该步骤默认展开；`report examples/user-flow.md` 能列出断言通过数。
 
 ## 脚本用法
 
 ```bash
-node scripts/auto-api-test.mjs new [path] [流程描述] [--force] [--name <名称>]
-node scripts/auto-api-test.mjs new-doc <path> [接口描述] [--force]
-node scripts/auto-api-test.mjs set [变量名] [变量值] [--json]
-node scripts/auto-api-test.mjs run <path> [--timeout <ms>] [--json] [--persist-params]
-node scripts/auto-api-test.mjs run <path> --check
-node scripts/auto-api-test.mjs results <path> [--json]
-node scripts/auto-api-test.mjs results <path> --prune [--keep <n>]
-node scripts/auto-api-test.mjs report <path> [--file <报告>] [--assertions] [--body] [--full] [--json]
+node scripts/zapi.mjs new [path] [流程描述] [--force] [--name <名称>]
+node scripts/zapi.mjs new-doc <path> [接口描述] [--force]
+node scripts/zapi.mjs set [变量名] [变量值] [--json]
+node scripts/zapi.mjs run <path> [--timeout <ms>] [--json] [--persist-params]
+node scripts/zapi.mjs run <path> --check
+node scripts/zapi.mjs results <path> [--json]
+node scripts/zapi.mjs results <path> --prune [--keep <n>]
+node scripts/zapi.mjs report <path> [--file <报告>] [--assertions] [--body] [--full] [--json]
 ```
 
 ### new [path] [流程描述]
@@ -370,11 +370,11 @@ node scripts/auto-api-test.mjs report <path> [--file <报告>] [--assertions] [-
 **省略 path**：项目配置了 `autoTestPath` 时，可以只写流程描述，文件落到 `autoTestPath` 目录：
 
 ```bash
-node scripts/auto-api-test.mjs set autoTestPath "tests/api"
-node scripts/auto-api-test.mjs new "1. 登录 POST /api/auth/login"              # → tests/api/登录.md
-node scripts/auto-api-test.mjs new login-flow "1. 登录 POST /api/auth/login"   # → tests/api/login-flow.md
-node scripts/auto-api-test.mjs new "1. 查询 GET /api/users" --name query-users # → tests/api/query-users.md
-node scripts/auto-api-test.mjs new ./explicit.md "1. 登录 POST /api/auth/login" # 显式路径不受影响
+node scripts/zapi.mjs set autoTestPath "tests/api"
+node scripts/zapi.mjs new "1. 登录 POST /api/auth/login"              # → tests/api/登录.md
+node scripts/zapi.mjs new login-flow "1. 登录 POST /api/auth/login"   # → tests/api/login-flow.md
+node scripts/zapi.mjs new "1. 查询 GET /api/users" --name query-users # → tests/api/query-users.md
+node scripts/zapi.mjs new ./explicit.md "1. 登录 POST /api/auth/login" # 显式路径不受影响
 ```
 
 - 文件名默认取流程描述里第一个接口步骤名（如「登录」），可用 `--name` 指定。
@@ -401,24 +401,24 @@ node scripts/auto-api-test.mjs new ./explicit.md "1. 登录 POST /api/auth/login
 
 新增接口文档。`path` 不以 `.md` 结尾时自动补全；已存在时报错，`--force` 覆盖。
 
-- 只写文件名（如 `user-detail`）且项目有 `.auto-api-test/config.json` 时，落到 `apiPath` 目录；带目录的路径按给定位置创建。
+- 只写文件名（如 `user-detail`）且项目有 `.zapi/config.json` 时，落到 `apiPath` 目录；带目录的路径按给定位置创建。
 - 一级标题取接口描述，省略时用文件名。
 - 生成后立即用 `parseApiDoc` 自校验，模板见 `templates/api-doc.md`。
-- 没有 `.auto-api-test/config.json` 时仍可创建，但会提示先声明 `apiPath`，否则流程引用不到；配置存在但缺 `apiPath` 时报错退出码 2。
+- 没有 `.zapi/config.json` 时仍可创建，但会提示先声明 `apiPath`，否则流程引用不到；配置存在但缺 `apiPath` 时报错退出码 2。
 
 ### set [变量名] [变量值]
 
-读写 `.auto-api-test/config.json` 的配置项，支持 `apiPath`、`autoTestPath`。
+读写 `.zapi/config.json` 的配置项，支持 `apiPath`、`autoTestPath`。
 
 ```bash
-node scripts/auto-api-test.mjs set                              # 列出当前配置与解析后的目录
-node scripts/auto-api-test.mjs set autoTestPath                 # 只查这一项
-node scripts/auto-api-test.mjs set apiPath "docs/apiCollects"   # 写入（保留其他键）
-node scripts/auto-api-test.mjs set autoTestPath "tests/api"
-node scripts/auto-api-test.mjs set --json                       # 机器可读
+node scripts/zapi.mjs set                              # 列出当前配置与解析后的目录
+node scripts/zapi.mjs set autoTestPath                 # 只查这一项
+node scripts/zapi.mjs set apiPath "docs/apiCollects"   # 写入（保留其他键）
+node scripts/zapi.mjs set autoTestPath "tests/api"
+node scripts/zapi.mjs set --json                       # 机器可读
 ```
 
-- 写入时保留文件里其他键；没有配置文件时在当前目录新建 `.auto-api-test/config.json`。
+- 写入时保留文件里其他键；没有配置文件时在当前目录新建 `.zapi/config.json`。
 - 值不能为空；未知配置项退出码 2，并列出支持的键。
 - 目标目录不存在时只提示 `mkdir -p`，不会自动创建。
 - 设置 `autoTestPath` 后，`new` 可以省略 path（见上一节）。
@@ -468,14 +468,14 @@ node scripts/auto-api-test.mjs set --json                       # 机器可读
 - 每次 `run` 都会新增一份报告；同一秒内重复运行会追加 `-2`、`-3` 后缀，不覆盖历史结果。
 - 删公共参数、改流程、复跑验证都会多出一份报告：跑完用 `results <path> --prune` 只留最新一份，或 `--keep N` 保留多份。
 - 报告里的步骤默认折叠（失败步骤展开），顶部可一键全部展开/收起；打印时自动展开。
-- 报告末尾内嵌 `<script type="application/json" id="auto-api-test-data">` 结构化数据，`report` 子命令直接读它；HTML 样式改动不影响读取。
+- 报告末尾内嵌 `<script type="application/json" id="zapi-data">` 结构化数据，`report` 子命令直接读它；HTML 样式改动不影响读取。
 - HTML 模板：`templates/response.html`，渲染流程标题、每个接口的请求参数、响应头、响应体、断言与前置/后置操作结果。模板占位符见 `scripts/README.md`。
 
 ## 维护本 skill
 
 - 改 `SKILL.md` 或 `scripts/README.md` 前先 read 该文件；是否报 `file has not been read` 取决于所用编辑工具。
 - 改完同步：`SKILL.md` 的命令表、`scripts/README.md` 的命令表与模块表。
-- 改配置项（`apiPath`/`autoTestPath`）：`scripts/lib/config.mjs` 的 `CONFIG_KEYS`、`CONFIG_KEY_HINTS` 与 `scripts/auto-api-test.mjs` 的 `cmdSet` 同步改，并在 `scripts/test/regression.test.mjs` 补用例。
+- 改配置项（`apiPath`/`autoTestPath`）：`scripts/lib/config.mjs` 的 `CONFIG_KEYS`、`CONFIG_KEY_HINTS` 与 `scripts/zapi.mjs` 的 `cmdSet` 同步改，并在 `scripts/test/regression.test.mjs` 补用例。
 - 改报告步骤结构：`templates/response.html` 与 `scripts/lib/report.mjs` 的 `renderStep` 同步改，`<details>`/`<summary>` 成对；`{{STEPS}}` 占位符契约不变。
 - 改报告数据字段：`scripts/lib/report.mjs` 的 `buildReportData` 与 `scripts/lib/inspect.mjs` 的 `formatReportText` 同步改；`{{DATA}}` 占位符契约不变。
 - 改完先用 `examples/mock-server.mjs` + `examples/user-flow.md` 回归（应 5/5 通过），再跑 `node --test scripts/test/regression.test.mjs`，最后跑真实流程。
@@ -489,7 +489,7 @@ node scripts/auto-api-test.mjs set --json                       # 机器可读
 | 表头必须是… | 参数表表头固定五列 |
 | 未定义：{x} | 在 params.json 或前序步骤后置操作里补上 x |
 | 前置条件循环引用 | 检查 `> ./x.md` 的引用链 |
-| 未找到 .auto-api-test/config.json | 在项目根目录建 `.auto-api-test/config.json`，写 `{"apiPath": "docs/apiCollects"}`；`apiPath` 相对该文件所在目录 |
+| 未找到 .zapi/config.json | 在项目根目录建 `.zapi/config.json`，写 `{"apiPath": "docs/apiCollects"}`；`apiPath` 相对该文件所在目录 |
 | 接口集合配置缺少 apiPath | 配置存在但没写 `apiPath`；用 `set apiPath "docs/apiCollects"` 补上 |
 | 未知配置项：x | `set` 只支持 `apiPath`、`autoTestPath`；检查拼写，不带参数可列出当前配置 |
 | new 需要目标路径 | 未设置 `autoTestPath` 时 `new` 必须带 path；先 `set autoTestPath "tests/api"`，或写成 `new <path> "1. ..."` |
@@ -510,16 +510,16 @@ node scripts/auto-api-test.mjs set --json                       # 机器可读
 
 ## 验证清单
 
-- [ ] `node scripts/auto-api-test.mjs run examples/user-flow.md` 退出码 0。
-- [ ] `node scripts/auto-api-test.mjs run examples/api-flow.md --check` 退出码 0，输出含「接口文档：4 个引用」「覆盖参数：2 项」。
-- [ ] `node scripts/auto-api-test.mjs run examples/api-flow.md` 退出码 0（4 个测试流程步骤全过，含前置流程共 5/5），报告里步骤标题带「文档：<接口描述>」，被覆盖的步骤带「覆盖 N 项」，断言/操作带「文档」「流程」来源徽标。
+- [ ] `node scripts/zapi.mjs run examples/user-flow.md` 退出码 0。
+- [ ] `node scripts/zapi.mjs run examples/api-flow.md --check` 退出码 0，输出含「接口文档：4 个引用」「覆盖参数：2 项」。
+- [ ] `node scripts/zapi.mjs run examples/api-flow.md` 退出码 0（4 个测试流程步骤全过，含前置流程共 5/5），报告里步骤标题带「文档：<接口描述>」，被覆盖的步骤带「覆盖 N 项」，断言/操作带「文档」「流程」来源徽标。
 - [ ] `examples/response/` 下生成 `user-flow-{yyyyMMddHHmmss}.html`。
 - [ ] 报告包含流程标题、请求参数、响应头、响应体。
 - [ ] 报告里每个步骤是 `<details class="step">`，点击标题可展开/收起；失败步骤默认展开；「全部展开/全部收起」可用。
 - [ ] `results examples/user-flow.md` 能列出该报告；`results examples/user-flow.md --prune` 只保留最新一份。
 - [ ] `report examples/user-flow.md` 输出 5 个步骤与「断言：14/14 通过」，退出码 0。
 - [ ] `node --test scripts/test/regression.test.mjs` 全部通过。
-- [ ] `node scripts/auto-api-test.mjs set autoTestPath "tests/api"` 写入配置；`set` 能列出 `apiPath`、`autoTestPath` 两项。
+- [ ] `node scripts/zapi.mjs set autoTestPath "tests/api"` 写入配置；`set` 能列出 `apiPath`、`autoTestPath` 两项。
 - [ ] 设置 `autoTestPath` 后 `new "1. 登录 POST /api/auth/login"` 在 `tests/api/` 下生成 `登录.md`；未设置时同样命令退出码 2 并提示先 `set autoTestPath`。
 - [ ] `run examples/user-flow.md --persist-params` 输出「公共参数已回写」并列出 `token`、`lastOrderId`；验证完把 `examples/params.json` 恢复原样。
 - [ ] 缺章节、缺接口、未定义变量、序号错误都能给出带行号的明确报错。
