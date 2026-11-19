@@ -1,4 +1,5 @@
 #!/usr/bin/env node
+import fs from "node:fs/promises";
 import path from "node:path";
 import process from "node:process";
 import { runTestFile, checkTestFile, collectSteps, summarize, persistParams } from "./lib/runner.mjs";
@@ -6,14 +7,15 @@ import { writeReport, VERSION } from "./lib/report.mjs";
 import { createFlow, createApiDoc } from "./lib/scaffold.mjs";
 import { listResults, pruneResults } from "./lib/results.mjs";
 import { loadReport, formatReportText, countAssertions } from "./lib/inspect.mjs";
-import { findApiConfig } from "./lib/config.mjs";
+import { findApiConfig, setConfigValue, CONFIG_KEYS, CONFIG_KEY_HINTS, CONFIG_EXAMPLE } from "./lib/config.mjs";
 import { TestFileError } from "./lib/parser.mjs";
 
 const USAGE = `auto-api-test — 把 Markdown 接口测试流程跑成 HTML 响应报告
 
 用法：
-  node scripts/auto-api-test.mjs new <path> [流程描述] [--force]
+  node scripts/auto-api-test.mjs new [path] [流程描述] [--force] [--name <名称>]
   node scripts/auto-api-test.mjs new-doc <path> [接口描述] [--force]
+  node scripts/auto-api-test.mjs set [变量名] [变量值] [--json]
   node scripts/auto-api-test.mjs run <path> [--timeout <ms>] [--json] [--persist-params]
   node scripts/auto-api-test.mjs run <path> --check
   node scripts/auto-api-test.mjs results <path> [--json]
@@ -22,7 +24,9 @@ const USAGE = `auto-api-test — 把 Markdown 接口测试流程跑成 HTML 响�
 
 子命令：
   new      新增测试流程 Markdown 文件；流程描述按行写「1. 名称 方法 /路径」，用「前置: ./x.md」声明前置流程
+           设置了 autoTestPath 时可以省略 path，只写流程描述，文件落到 autoTestPath 目录
   new-doc  新增接口文档 Markdown 文件；只写文件名时落到 .auto-api-test/config.json 的 apiPath 目录
+  set      读写 .auto-api-test/config.json 的配置项（apiPath、autoTestPath）；不带参数时列出当前配置
   run      解析并执行测试流程，结果写入 Markdown 同级 response/ 目录
   results  列出该 Markdown 文件已有的全部响应结果
   report   读取最新（或指定）HTML 报告，打印步骤、断言与响应摘要，不必打开 HTML
@@ -33,6 +37,7 @@ const USAGE = `auto-api-test — 把 Markdown 接口测试流程跑成 HTML 响�
   --json            输出机器可读 JSON
   --persist-params  把「=> param.xxx」写入的公共参数回写到 JSON 文件
   --force           new / new-doc 覆盖已存在文件
+  --name <名称>     new 省略 path 时指定文件名（默认取流程描述里第一个接口步骤名）
   --prune           results 删除旧报告，默认只保留最新 1 份
   --keep <n>        --prune 保留份数，0 表示全部删除
   --file <报告>     report 指定报告文件名或路径，默认最新
@@ -53,7 +58,7 @@ const BOOLEAN_FLAGS = new Set([
   "body",
   "full",
 ]);
-const VALUE_FLAGS = new Set(["timeout", "keep", "file"]);
+const VALUE_FLAGS = new Set(["timeout", "keep", "file", "name"]);
 
 class UsageError extends Error {}
 
@@ -69,6 +74,7 @@ async function main(argv) {
   }
   if (command === "new") return cmdNew(rest);
   if (command === "new-doc") return cmdNewDoc(rest);
+  if (command === "set") return cmdSet(rest);
   if (command === "run") return cmdRun(rest);
   if (command === "results") return cmdResults(rest);
   if (command === "report") return cmdReport(rest);
@@ -77,13 +83,26 @@ async function main(argv) {
 
 async function cmdNew(args) {
   const { positional, flags } = parseArgs(args);
-  const target = positional[0];
-  if (!target) {
-    throw new UsageError('new 需要目标路径，例如：new examples/order-flow.md "1. 登录 POST /api/auth/login"');
+  const config = await findApiConfig({ cwd: process.cwd() });
+  const autoTestDir = config ? config.autoTestDir : null;
+  const { target, description } = splitNewArgs(positional, autoTestDir);
+  if (!target && !autoTestDir) {
+    throw new UsageError(
+      'new 需要目标路径，例如：new examples/order-flow.md "1. 登录 POST /api/auth/login"；' +
+        '也可以先 set autoTestPath，再只写流程描述：new "1. 登录 POST /api/auth/login"',
+    );
   }
-  const description = positional.slice(1).join(" ");
-  const result = await createFlow({ target, description, force: Boolean(flags.force) });
+  const result = await createFlow({
+    target,
+    description,
+    force: Boolean(flags.force),
+    defaultDir: autoTestDir,
+    name: flags.name,
+  });
   console.log(`已创建：${result.path}`);
+  if (result.usedDefaultDir) {
+    console.log(`存放目录：${path.dirname(result.path)}（来自 ${config.configPath} 的 autoTestPath）`);
+  }
   console.log(`接口步骤：${result.steps} 个`);
   console.log(`前置条件：${result.preconditions} 个`);
   console.log(
@@ -96,6 +115,148 @@ async function cmdNew(args) {
   return 0;
 }
 
+/**
+ * new 的参数拆分：
+ * - 没设置 autoTestPath：第一个位置参数就是 path（保持旧行为）；
+ * - 设置了 autoTestPath：第一个参数像路径（.md、含目录、./ 开头）才当 path，
+ *   否则整串当流程描述，文件落到 autoTestPath，文件名取第一个接口步骤名或 --name。
+ */
+function splitNewArgs(positional, autoTestDir) {
+  if (positional.length === 0) return { target: null, description: "" };
+  const first = positional[0];
+  if (!autoTestDir) {
+    if (looksLikeDescriptionStart(first)) {
+      throw new UsageError(
+        'new 需要目标路径：new <path> "1. 登录 POST /api/auth/login"；' +
+          '如果只想写流程描述，请先设置默认目录：set autoTestPath "tests/api"',
+      );
+    }
+    return { target: first, description: joinDescription(positional.slice(1)) };
+  }
+  // 描述行优先判断：像「1. 登录 POST /api/auth/login」这种带斜杠的描述不能被当成路径。
+  if (looksLikeDescriptionStart(first)) return { target: null, description: joinDescription(positional) };
+  if (looksLikePath(first)) return { target: first, description: joinDescription(positional.slice(1)) };
+  if (/\s/.test(first)) return { target: null, description: joinDescription(positional) };
+  return { target: first, description: joinDescription(positional.slice(1)) };
+}
+
+function looksLikePath(value) {
+  if (!value) return false;
+  if (/\.md$/i.test(value)) return true;
+  if (value.includes("/") || value.includes("\\")) return true;
+  if (value.startsWith(".") || value.startsWith("~")) return true;
+  return path.isAbsolute(value);
+}
+
+function looksLikeDescriptionStart(value) {
+  return /^\d+[.、)]/.test(value) || /^前置(?:条件)?\s*[:：]/.test(value);
+}
+
+function joinDescription(parts) {
+  if (parts.length === 0) return "";
+  if (parts.length === 1) return parts[0];
+  // 未加引号时 shell 会把「1. 登录 POST /api/x」拆成多个参数，用空格拼回一行；
+  // 多个带引号的描述行则按行拼接。
+  if (/^\d+[.、)]$/.test(parts[0]) || /^前置(?:条件)?\s*[:：]$/.test(parts[0])) return parts.join(" ");
+  return parts.join("\n");
+}
+
+async function cmdSet(args) {
+  const { positional, flags } = parseArgs(args);
+  const [name, ...rest] = positional;
+  if (!name) {
+    const config = await findApiConfig({ cwd: process.cwd() });
+    if (flags.json) {
+      console.log(
+        JSON.stringify(
+          {
+            configPath: config ? config.configPath : null,
+            values: config ? Object.fromEntries(CONFIG_KEYS.map((key) => [key, config.raw[key] ?? null])) : {},
+            resolved: config ? { apiPath: config.apiDir, autoTestPath: config.autoTestDir } : {},
+          },
+          null,
+          2,
+        ),
+      );
+      return 0;
+    }
+    if (!config) {
+      console.log("当前项目还没有 .auto-api-test/config.json");
+      console.log('设置方式：node scripts/auto-api-test.mjs set apiPath "docs/apiCollects"');
+      console.log('          node scripts/auto-api-test.mjs set autoTestPath "tests/api"');
+      return 0;
+    }
+    console.log(`配置文件：${config.configPath}`);
+    for (const key of CONFIG_KEYS) {
+      const value = config.raw[key];
+      const resolved = key === "apiPath" ? config.apiDir : config.autoTestDir;
+      console.log(`  ${key}：${value ? `${value}（${resolved}）` : "（未设置）"}`);
+      console.log(`    ${CONFIG_KEY_HINTS[key]}`);
+    }
+    return 0;
+  }
+  if (!CONFIG_KEYS.includes(name)) {
+    throw new UsageError(`未知配置项：${name}（支持：${CONFIG_KEYS.join("、")}）`);
+  }
+  if (rest.length === 0) {
+    const config = await findApiConfig({ cwd: process.cwd() });
+    const value = config ? config.raw[name] : undefined;
+    if (flags.json) {
+      console.log(
+        JSON.stringify(
+          { key: name, value: value ?? null, configPath: config ? config.configPath : null },
+          null,
+          2,
+        ),
+      );
+      return 0;
+    }
+    if (!value) {
+      console.log(`${name}：未设置（配置文件：${config ? config.configPath : "无"}）`);
+      console.log(`设置方式：node scripts/auto-api-test.mjs set ${name} "<值>"`);
+      return 0;
+    }
+    const resolved = name === "apiPath" ? config.apiDir : config.autoTestDir;
+    console.log(`${name}：${value}`);
+    console.log(`解析目录：${resolved}`);
+    console.log(`配置文件：${config.configPath}`);
+    return 0;
+  }
+  const value = rest.join(" ");
+  const config = await setConfigValue({ name, value, cwd: process.cwd() });
+  const resolved = name === "apiPath" ? config.apiDir : config.autoTestDir;
+  const exists = await dirExists(resolved);
+  if (flags.json) {
+    console.log(
+      JSON.stringify(
+        { ok: true, key: name, value: config.raw[name], configPath: config.configPath, resolved, exists },
+        null,
+        2,
+      ),
+    );
+    return 0;
+  }
+  console.log(`已设置：${name} = ${config.raw[name]}`);
+  console.log(`配置文件：${config.configPath}`);
+  console.log(`解析目录：${resolved}`);
+  if (!exists) {
+    console.log(`提示：目录还不存在，运行前请先创建：mkdir -p "${resolved}"`);
+  }
+  if (name === "autoTestPath") {
+    console.log('下一步：new 只写流程描述即可，例如 node scripts/auto-api-test.mjs new "1. 登录 POST /api/auth/login"');
+  }
+  return 0;
+}
+
+async function dirExists(target) {
+  try {
+    const stat = await fs.stat(target);
+    return stat.isDirectory();
+  } catch {
+    return false;
+  }
+}
+
 async function cmdNewDoc(args) {
   const { positional, flags } = parseArgs(args);
   const target = positional[0];
@@ -104,6 +265,9 @@ async function cmdNewDoc(args) {
   }
   const description = positional.slice(1).join(" ");
   const config = await findApiConfig({ cwd: process.cwd() });
+  if (config && !config.apiPath) {
+    throw new TestFileError(`接口集合配置缺少 apiPath：${config.configPath}（示例：${CONFIG_EXAMPLE}）`);
+  }
   const result = await createApiDoc({
     target,
     description,

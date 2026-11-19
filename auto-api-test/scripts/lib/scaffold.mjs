@@ -9,18 +9,19 @@ const TEMPLATE_DOC_PATH = path.resolve(HERE, "../../templates/api-doc.md");
 
 /**
  * new 子命令：用 templates/test-flow.md 作为骨架，替换标题、前置条件与测试流程。
+ * - target 为空时按流程描述推导文件名，落到 defaultDir（config.json 的 autoTestPath）；
+ * - target 只有文件名（不含目录）且给了 defaultDir 时，同样落到 defaultDir；
+ * - 显式目录（./、../、a/b、绝对路径）按给定位置创建。
  */
-export async function createFlow({ target, description = "", force = false }) {
-  if (!target) {
-    throw new Error('new 需要目标路径，例如：new examples/order-flow.md "1. 登录 POST /api/auth/login"');
-  }
-  const absPath = path.resolve(/\.md$/i.test(target) ? target : `${target}.md`);
+export async function createFlow({ target, description = "", force = false, defaultDir = null, name = null }) {
+  const parsed = parseDescription(description);
+  const resolved = resolveFlowTarget({ target, name, defaultDir, parsed });
+  const absPath = resolved.absPath;
   if (!force && (await fileExists(absPath))) {
     throw new Error(`文件已存在：${absPath}（如需覆盖请加 --force）`);
   }
 
   const flowName = path.basename(absPath, path.extname(absPath));
-  const parsed = parseDescription(description);
   const steps =
     parsed.steps.length > 0
       ? parsed.steps
@@ -70,7 +71,50 @@ export async function createFlow({ target, description = "", force = false }) {
     steps: steps.length,
     preconditions: parsed.preconditions.length,
     ignored: parsed.ignored,
+    usedDefaultDir: resolved.usedDefaultDir,
   };
+}
+
+/** 解析 new 的目标路径：显式路径优先，否则用 defaultDir + 推导出的文件名。 */
+function resolveFlowTarget({ target, name, defaultDir, parsed }) {
+  const explicit = typeof target === "string" ? target.trim() : "";
+  if (explicit) {
+    const withExt = /\.md$/i.test(explicit) ? explicit : `${explicit}.md`;
+    if (defaultDir && isBareName(explicit)) {
+      return { absPath: path.resolve(defaultDir, withExt), usedDefaultDir: true };
+    }
+    return { absPath: path.resolve(withExt), usedDefaultDir: false };
+  }
+  if (!defaultDir) {
+    throw new Error(
+      'new 需要目标路径，例如：new examples/order-flow.md "1. 登录 POST /api/auth/login"；' +
+        "也可以先 set autoTestPath，再只写流程描述：new \"1. 登录 POST /api/auth/login\"",
+    );
+  }
+  const base = sanitizeName(name) || deriveName(parsed) || "test-flow";
+  return { absPath: path.resolve(defaultDir, `${base}.md`), usedDefaultDir: true };
+}
+
+function isBareName(value) {
+  if (path.isAbsolute(value)) return false;
+  if (value.includes("/") || value.includes("\\")) return false;
+  if (value.startsWith(".") || value.startsWith("~")) return false;
+  return true;
+}
+
+/** 从流程描述的第一个接口步骤名推导文件名，例如「1. 登录 POST /api/x」→ 登录.md。 */
+function deriveName(parsed) {
+  const first = parsed.steps[0];
+  return first ? sanitizeName(first.name) : null;
+}
+
+function sanitizeName(value) {
+  const text = String(value || "")
+    .replace(/[\\/:*?"<>|]/g, "-")
+    .replace(/\s+/g, "-")
+    .replace(/^-+|-+$/g, "")
+    .trim();
+  return text || null;
 }
 
 /**

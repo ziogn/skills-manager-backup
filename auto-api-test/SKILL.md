@@ -1,6 +1,6 @@
 ---
 name: auto-api-test
-description: 把 Markdown 写的接口测试流程解析并执行成可归档的 HTML 响应报告：支持接口集合（一份文档一个接口，流程引用并叠加断言）、run --check 静态校验、run 真实发请求、results 查看/清理历史报告、report 直接读报告断言明细；当用户要求「按 Markdown 跑接口测试」「生成接口响应报告」「回归接口流程」「沉淀接口文档」时使用。
+description: 把 Markdown 写的接口测试流程解析并执行成可归档的 HTML 响应报告：支持接口集合（一份文档一个接口，流程引用并叠加断言）、set 读写 apiPath/autoTestPath 配置、new 按 autoTestPath 落盘、run --check 静态校验、run 真实发请求、results 查看/清理历史报告、report 直接读报告断言明细；当用户要求「按 Markdown 跑接口测试」「生成接口响应报告」「回归接口流程」「沉淀接口文档」时使用。
 ---
 
 # auto-api-test：Markdown 接口测试 → HTML 响应报告
@@ -20,12 +20,12 @@ description: 把 Markdown 写的接口测试流程解析并执行成可归档的
 
 ## 步骤
 
-1. **判断输入形态**：用户逐条给出完整接口规格（请求头、请求体、断言、后置操作）时，不要用 `new` 简写——`new` 只生成「待补充接口」骨架，必须按 `templates/test-flow.md` 手写完整流程。只有「1. 名称 方法 路径」这种极简列表才用 `new`。`params.json`（也支持 `param.json`）里会被后置赋值覆盖的键（如 `token`）先写占位值，不要提交真实凭据。
+1. **判断输入形态**：用户逐条给出完整接口规格（请求头、请求体、断言、后置操作）时，不要用 `new` 简写——`new` 只生成「待补充接口」骨架，必须按 `templates/test-flow.md` 手写完整流程。只有「1. 名称 方法 路径」这种极简列表才用 `new`；项目设置了 `autoTestPath` 时可以直接 `new "1. 登录 POST /api/auth/login"`，文件落到默认目录。`params.json`（也支持 `param.json`）里会被后置赋值覆盖的键（如 `token`）先写占位值，不要提交真实凭据。
 2. **先核对端点真实方法**：写断言前，用 `grep` 找路由定义（如 Spring 的 `@GetMapping`/`@PostMapping`）与 DTO 字段，再用 `curl` 对同一份 body 试真实方法，确认 HTTP 状态码与业务 `code`。规格写的方法/字段与实现冲突时，按真实端点落地，把偏差写进流程文件顶部 HTML 注释，并在交付说明里给出证据（状态码 + 业务 code + 代码位置）；不要为了迁就规格删掉请求体或改成 query。
 3. **只读模板与脚本说明**：编写阶段读 `templates/test-flow.md` 与 `scripts/README.md` 就够；DSL 可用对象与求值作用域以本文「断言 DSL」为准（含 `response.rawBody`），不要为了确认能力去通读 `scripts/lib/`。`parser.mjs`、`runner.mjs`、`dsl.mjs` 只在排查解析/断言报错或扩展能力时定点读。
 4. **写公共参数文件**：文件名可自定义（`param.json`、`params.json` 都行），放在流程 Markdown 同级目录，用 `> ./param.json` 引用。后置操作会写入的键（如 `token`）先放占位值，不要提交真实凭据。
 5. **手写流程 Markdown**：一级标题与文件名同名；三个二级标题固定；接口步骤的四级标题按 `url`、`请求头参数`、`path 参数`、`query 参数`、`param 参数`、`请求体参数`、`断言`、`前置操作`、`后置操作` 顺序。复用登录态时，`## 前置条件` 写 `> ./owner-login.md`，后续步骤用 `{cashierToken}` 引用前置流程写入的公共参数，不要内联重复登录步骤，也不要把 token 明文写进请求头。
-6. **接口规格复用（接口集合）**：同一接口会在多个流程里出现时，先把它沉淀成接口文档——项目根目录 `.auto-api-test/config.json` 用 `apiPath` 声明文档目录，`node scripts/auto-api-test.mjs new-doc <名称> [接口描述]` 生成 11 段骨架，按 `templates/api-doc.md` 填完。流程步骤只写 `> user-detail.md` 引用，再按需叠加 `#### 断言`/`#### 前置操作`/`#### 后置操作`；参数段可按参数名覆盖文档里的同名行（见「接口集合」）。引用文档的步骤不能再写 `url`。接口变更只改文档一处。
+6. **接口规格复用（接口集合）**：同一接口会在多个流程里出现时，先把它沉淀成接口文档——项目根目录 `.auto-api-test/config.json` 用 `apiPath` 声明文档目录、用 `autoTestPath` 声明测试流程默认目录（`set` 子命令写入），`node scripts/auto-api-test.mjs new-doc <名称> [接口描述]` 生成 11 段骨架，按 `templates/api-doc.md` 填完。流程步骤只写 `> user-detail.md` 引用，再按需叠加 `#### 断言`/`#### 前置操作`/`#### 后置操作`；参数段可按参数名覆盖文档里的同名行（见「接口集合」）。引用文档的步骤不能再写 `url`。接口变更只改文档一处。
 7. **静态校验**：`node scripts/auto-api-test.mjs run <path> --check`，退出码 0 再发真实请求。注意 `--check` 只做解析与公共参数读取，不检查「GET 带请求体」这类运行期约束——它通过不代表能跑通。输出里的「提示：」是断言写法告警（如 `.size` 恒真），不阻断运行，但应改掉再跑。
 8. **只跑一次真实请求**：`node scripts/auto-api-test.mjs run <path>`；需要把 `=> param.xxx` 落盘时加 `--persist-params`（默认不加，避免真实 token 落盘）。每次 run 都会新增一份 HTML，不要为了看结果重复跑。
 9. **核对结果**：用 `report <path>` 直接读最新报告，输出步骤、断言通过数与失败断言/响应体，不必打开 HTML；`report <path> --json` 拿结构化数据，`--assertions`/`--body`/`--full` 展开全部断言/响应体/不截断。断言条数要与流程里写的一致，防止 `.size` 这类空过。
@@ -67,9 +67,9 @@ node scripts/auto-api-test.mjs results examples/user-flow.md --prune
 auto-api-test/
 ├── SKILL.md
 ├── .auto-api-test/
-│   └── config.json            # 接口集合配置：apiPath 指向接口文档目录
+│   └── config.json            # 项目配置：apiPath 指向接口文档目录，autoTestPath 指向测试流程默认目录
 ├── scripts/
-│   ├── auto-api-test.mjs      # CLI：new / new-doc / run / results / report
+│   ├── auto-api-test.mjs      # CLI：new / new-doc / set / run / results / report
 │   ├── lib/                   # parser / dsl / runner / report / inspect / scaffold / results / config
 │   ├── package.json           # 依赖声明（无第三方依赖）
 │   └── README.md              # 脚本细节、模板占位符、扩展说明
@@ -234,11 +234,14 @@ auto-api-test/
 
 ```json
 {
-  "apiPath": "docs/apiCollects"
+  "apiPath": "docs/apiCollects",
+  "autoTestPath": "tests/api"
 }
 ```
 
-- `apiPath` 相对 `config.json` 所在目录解析，不同项目可以指向不同目录。
+- `apiPath`：接口文档目录，`new-doc` 只写文件名时的落点，流程里 `> xxx.md` 的解析基准。
+- `autoTestPath`：测试流程默认目录，`new` 省略 path（只写流程描述或裸文件名）时的落点。
+- 两个键都相对 `config.json` 所在目录解析，不同项目可以指向不同目录；只写其中一个也能工作。
 - 查找方式：从 cwd 向上逐级找 `.auto-api-test/config.json`；找不到再退到测试文件所在目录向上找。
 - 没有配置文件时，不引用接口文档的流程照常运行；一旦有步骤写了 `> xxx.md`，就报错并提示创建方法。
 
@@ -348,8 +351,9 @@ auto-api-test/
 ## 脚本用法
 
 ```bash
-node scripts/auto-api-test.mjs new <path> [流程描述] [--force]
+node scripts/auto-api-test.mjs new [path] [流程描述] [--force] [--name <名称>]
 node scripts/auto-api-test.mjs new-doc <path> [接口描述] [--force]
+node scripts/auto-api-test.mjs set [变量名] [变量值] [--json]
 node scripts/auto-api-test.mjs run <path> [--timeout <ms>] [--json] [--persist-params]
 node scripts/auto-api-test.mjs run <path> --check
 node scripts/auto-api-test.mjs results <path> [--json]
@@ -362,6 +366,21 @@ node scripts/auto-api-test.mjs report <path> [--file <报告>] [--assertions] [-
 新增测试流程。`path` 不以 `.md` 结尾时自动补全；已存在时报错，`--force` 覆盖。
 
 只适合「1. 名称 方法 路径」这种极简列表；用户给出完整接口规格（请求头、请求体、断言、后置操作）时必须按 `templates/test-flow.md` 手写，`new` 生成的「待补充接口」占位步骤不能交付。
+
+**省略 path**：项目配置了 `autoTestPath` 时，可以只写流程描述，文件落到 `autoTestPath` 目录：
+
+```bash
+node scripts/auto-api-test.mjs set autoTestPath "tests/api"
+node scripts/auto-api-test.mjs new "1. 登录 POST /api/auth/login"              # → tests/api/登录.md
+node scripts/auto-api-test.mjs new login-flow "1. 登录 POST /api/auth/login"   # → tests/api/login-flow.md
+node scripts/auto-api-test.mjs new "1. 查询 GET /api/users" --name query-users # → tests/api/query-users.md
+node scripts/auto-api-test.mjs new ./explicit.md "1. 登录 POST /api/auth/login" # 显式路径不受影响
+```
+
+- 文件名默认取流程描述里第一个接口步骤名（如「登录」），可用 `--name` 指定。
+- 第一个参数像路径（`.md` 结尾、含 `/` 或 `\`、`./`/`~` 开头、绝对路径）时仍按路径处理；像描述行（`1.` 开头、`前置:` 开头、含空格）时整串当描述。
+- 未设置 `autoTestPath` 又只写描述行时，报错并提示先 `set autoTestPath`。
+- 裸文件名（如 `login-flow`）在设置了 `autoTestPath` 时落到默认目录；带目录的路径按给定位置创建。
 
 流程描述按行声明接口与前置条件：
 
@@ -385,7 +404,24 @@ node scripts/auto-api-test.mjs report <path> [--file <报告>] [--assertions] [-
 - 只写文件名（如 `user-detail`）且项目有 `.auto-api-test/config.json` 时，落到 `apiPath` 目录；带目录的路径按给定位置创建。
 - 一级标题取接口描述，省略时用文件名。
 - 生成后立即用 `parseApiDoc` 自校验，模板见 `templates/api-doc.md`。
-- 没有 `.auto-api-test/config.json` 时仍可创建，但会提示先声明 `apiPath`，否则流程引用不到。
+- 没有 `.auto-api-test/config.json` 时仍可创建，但会提示先声明 `apiPath`，否则流程引用不到；配置存在但缺 `apiPath` 时报错退出码 2。
+
+### set [变量名] [变量值]
+
+读写 `.auto-api-test/config.json` 的配置项，支持 `apiPath`、`autoTestPath`。
+
+```bash
+node scripts/auto-api-test.mjs set                              # 列出当前配置与解析后的目录
+node scripts/auto-api-test.mjs set autoTestPath                 # 只查这一项
+node scripts/auto-api-test.mjs set apiPath "docs/apiCollects"   # 写入（保留其他键）
+node scripts/auto-api-test.mjs set autoTestPath "tests/api"
+node scripts/auto-api-test.mjs set --json                       # 机器可读
+```
+
+- 写入时保留文件里其他键；没有配置文件时在当前目录新建 `.auto-api-test/config.json`。
+- 值不能为空；未知配置项退出码 2，并列出支持的键。
+- 目标目录不存在时只提示 `mkdir -p`，不会自动创建。
+- 设置 `autoTestPath` 后，`new` 可以省略 path（见上一节）。
 
 ### run [path]
 
@@ -439,6 +475,7 @@ node scripts/auto-api-test.mjs report <path> [--file <报告>] [--assertions] [-
 
 - 改 `SKILL.md` 或 `scripts/README.md` 前先 read 该文件；是否报 `file has not been read` 取决于所用编辑工具。
 - 改完同步：`SKILL.md` 的命令表、`scripts/README.md` 的命令表与模块表。
+- 改配置项（`apiPath`/`autoTestPath`）：`scripts/lib/config.mjs` 的 `CONFIG_KEYS`、`CONFIG_KEY_HINTS` 与 `scripts/auto-api-test.mjs` 的 `cmdSet` 同步改，并在 `scripts/test/regression.test.mjs` 补用例。
 - 改报告步骤结构：`templates/response.html` 与 `scripts/lib/report.mjs` 的 `renderStep` 同步改，`<details>`/`<summary>` 成对；`{{STEPS}}` 占位符契约不变。
 - 改报告数据字段：`scripts/lib/report.mjs` 的 `buildReportData` 与 `scripts/lib/inspect.mjs` 的 `formatReportText` 同步改；`{{DATA}}` 占位符契约不变。
 - 改完先用 `examples/mock-server.mjs` + `examples/user-flow.md` 回归（应 5/5 通过），再跑 `node --test scripts/test/regression.test.mjs`，最后跑真实流程。
@@ -453,6 +490,9 @@ node scripts/auto-api-test.mjs report <path> [--file <报告>] [--assertions] [-
 | 未定义：{x} | 在 params.json 或前序步骤后置操作里补上 x |
 | 前置条件循环引用 | 检查 `> ./x.md` 的引用链 |
 | 未找到 .auto-api-test/config.json | 在项目根目录建 `.auto-api-test/config.json`，写 `{"apiPath": "docs/apiCollects"}`；`apiPath` 相对该文件所在目录 |
+| 接口集合配置缺少 apiPath | 配置存在但没写 `apiPath`；用 `set apiPath "docs/apiCollects"` 补上 |
+| 未知配置项：x | `set` 只支持 `apiPath`、`autoTestPath`；检查拼写，不带参数可列出当前配置 |
+| new 需要目标路径 | 未设置 `autoTestPath` 时 `new` 必须带 path；先 `set autoTestPath "tests/api"`，或写成 `new <path> "1. ..."` |
 | 接口集合目录不存在 | `apiPath` 指向的目录没建；先 `mkdir -p` 再放接口文档 |
 | 接口文档不存在 | 引用名相对 `apiPath` 解析；本地临时文档用 `> ./x.md` 相对流程文件 |
 | 引用接口文档的步骤不能再声明「url」 | url 只能来自文档；参数段可按参数名覆盖，`断言`/`前置操作`/`后置操作` 可叠加 |
@@ -479,6 +519,8 @@ node scripts/auto-api-test.mjs report <path> [--file <报告>] [--assertions] [-
 - [ ] `results examples/user-flow.md` 能列出该报告；`results examples/user-flow.md --prune` 只保留最新一份。
 - [ ] `report examples/user-flow.md` 输出 5 个步骤与「断言：14/14 通过」，退出码 0。
 - [ ] `node --test scripts/test/regression.test.mjs` 全部通过。
+- [ ] `node scripts/auto-api-test.mjs set autoTestPath "tests/api"` 写入配置；`set` 能列出 `apiPath`、`autoTestPath` 两项。
+- [ ] 设置 `autoTestPath` 后 `new "1. 登录 POST /api/auth/login"` 在 `tests/api/` 下生成 `登录.md`；未设置时同样命令退出码 2 并提示先 `set autoTestPath`。
 - [ ] `run examples/user-flow.md --persist-params` 输出「公共参数已回写」并列出 `token`、`lastOrderId`；验证完把 `examples/params.json` 恢复原样。
 - [ ] 缺章节、缺接口、未定义变量、序号错误都能给出带行号的明确报错。
 - [ ] GET 带请求体的流程：`--check` 退出码 0，真实 run 退出码 1 并给出上述报错文案。

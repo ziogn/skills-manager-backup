@@ -4,13 +4,19 @@ import path from "node:path";
 import { TestFileError } from "./parser.mjs";
 
 /**
- * 接口集合配置：项目根目录 .auto-api-test/config.json
- * 形如 { "apiPath": "docs/apiCollects" }，apiPath 相对 config.json 所在目录解析。
+ * 项目配置：项目根目录 .auto-api-test/config.json
+ * 形如 { "apiPath": "docs/apiCollects", "autoTestPath": "tests/api" }
+ * 两个路径都相对 config.json 所在目录解析。
  */
 
 export const CONFIG_DIR = ".auto-api-test";
 export const CONFIG_FILE = "config.json";
-export const CONFIG_EXAMPLE = '{"apiPath": "docs/apiCollects"}';
+export const CONFIG_EXAMPLE = '{"apiPath": "docs/apiCollects", "autoTestPath": "tests/api"}';
+export const CONFIG_KEYS = ["apiPath", "autoTestPath"];
+export const CONFIG_KEY_HINTS = {
+  apiPath: "接口文档目录：new-doc 只写文件名时的落点，流程里「> xxx.md」的解析基准",
+  autoTestPath: "测试流程默认目录：new 只给流程描述（或只给文件名）时的落点",
+};
 
 async function isFile(target) {
   try {
@@ -21,7 +27,11 @@ async function isFile(target) {
   }
 }
 
-async function loadConfig(configPath, rootDir) {
+function normalizePathValue(value) {
+  return typeof value === "string" ? value.trim() : "";
+}
+
+async function readConfigFile(configPath) {
   let raw;
   try {
     raw = await fs.readFile(configPath, "utf8");
@@ -37,16 +47,26 @@ async function loadConfig(configPath, rootDir) {
   if (parsed === null || typeof parsed !== "object" || Array.isArray(parsed)) {
     throw new TestFileError(`接口集合配置必须是 JSON 对象：${configPath}`);
   }
-  const apiPath = typeof parsed.apiPath === "string" ? parsed.apiPath.trim() : "";
-  if (!apiPath) {
-    throw new TestFileError(`接口集合配置缺少 apiPath：${configPath}（示例：${CONFIG_EXAMPLE}）`);
-  }
+  return parsed;
+}
+
+function buildConfig(configPath, rootDir, parsed) {
+  const apiPath = normalizePathValue(parsed.apiPath);
+  const autoTestPath = normalizePathValue(parsed.autoTestPath);
   return {
     configPath,
     rootDir,
-    apiPath,
-    apiDir: path.resolve(rootDir, apiPath),
+    raw: parsed,
+    apiPath: apiPath || null,
+    apiDir: apiPath ? path.resolve(rootDir, apiPath) : null,
+    autoTestPath: autoTestPath || null,
+    autoTestDir: autoTestPath ? path.resolve(rootDir, autoTestPath) : null,
   };
+}
+
+async function loadConfig(configPath, rootDir) {
+  const parsed = await readConfigFile(configPath);
+  return buildConfig(configPath, rootDir, parsed);
 }
 
 async function walkUp(start) {
@@ -62,7 +82,9 @@ async function walkUp(start) {
 
 /**
  * 从 cwd 向上查找 .auto-api-test/config.json；找不到再退到测试文件所在目录向上查找。
- * 返回 null 表示项目没有声明接口集合。
+ * 返回 null 表示项目没有声明配置。
+ * 配置里只写了 autoTestPath、没写 apiPath 时同样返回（apiPath/apiDir 为 null），
+ * 需要接口文档的能力再调用 requireApiConfig 校验。
  */
 export async function findApiConfig({ cwd = process.cwd(), flowFile = null } = {}) {
   const starts = [cwd];
@@ -74,7 +96,7 @@ export async function findApiConfig({ cwd = process.cwd(), flowFile = null } = {
   return null;
 }
 
-/** 需要接口集合时调用：找不到配置直接报错，文案里带创建方法。 */
+/** 需要接口集合时调用：找不到配置或缺少 apiPath 直接报错，文案里带创建方法。 */
 export async function requireApiConfig(options = {}) {
   const config = await findApiConfig(options);
   if (!config) {
@@ -83,11 +105,17 @@ export async function requireApiConfig(options = {}) {
       { file: options.flowFile || null },
     );
   }
+  if (!config.apiPath) {
+    throw new TestFileError(`接口集合配置缺少 apiPath：${config.configPath}（示例：${CONFIG_EXAMPLE}）`);
+  }
   return config;
 }
 
 /** 校验 apiPath 指向的目录真实存在。 */
 export async function assertApiDir(config) {
+  if (!config.apiPath) {
+    throw new TestFileError(`接口集合配置缺少 apiPath：${config.configPath}（示例：${CONFIG_EXAMPLE}）`);
+  }
   let stat;
   try {
     stat = await fs.stat(config.apiDir);
@@ -97,6 +125,28 @@ export async function assertApiDir(config) {
   if (!stat.isDirectory()) {
     throw new TestFileError(`接口集合路径不是目录：${config.apiDir}（来自 ${config.configPath} 的 apiPath）`);
   }
+}
+
+/**
+ * set 子命令：把配置项写进 .auto-api-test/config.json。
+ * 已有配置就写最近的一份（保留其他键），没有就在 cwd 下新建。
+ */
+export async function setConfigValue({ name, value, cwd = process.cwd() }) {
+  if (!CONFIG_KEYS.includes(name)) {
+    throw new TestFileError(`未知配置项：${name}（支持：${CONFIG_KEYS.join("、")}）`);
+  }
+  const trimmed = String(value ?? "").trim();
+  if (!trimmed) {
+    throw new TestFileError(`配置项 ${name} 的值不能为空（示例：set ${name} "${name === "apiPath" ? "docs/apiCollects" : "tests/api"}"）`);
+  }
+  const existing = await findApiConfig({ cwd });
+  const configPath = existing ? existing.configPath : path.join(path.resolve(cwd), CONFIG_DIR, CONFIG_FILE);
+  const rootDir = path.dirname(path.dirname(configPath));
+  const parsed = existing ? { ...existing.raw } : {};
+  parsed[name] = trimmed;
+  await fs.mkdir(path.dirname(configPath), { recursive: true });
+  await fs.writeFile(configPath, `${JSON.stringify(parsed, null, 2)}\n`, "utf8");
+  return buildConfig(configPath, rootDir, parsed);
 }
 
 /**

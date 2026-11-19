@@ -46,8 +46,9 @@ node scripts/auto-api-test.mjs results examples/user-flow.md --prune
 ## 命令
 
 ```bash
-node scripts/auto-api-test.mjs new <path> [流程描述] [--force]
+node scripts/auto-api-test.mjs new [path] [流程描述] [--force] [--name <名称>]
 node scripts/auto-api-test.mjs new-doc <path> [接口描述] [--force]
+node scripts/auto-api-test.mjs set [变量名] [变量值] [--json]
 node scripts/auto-api-test.mjs run <path> [--timeout <ms>] [--json] [--persist-params]
 node scripts/auto-api-test.mjs run <path> --check
 node scripts/auto-api-test.mjs results <path> [--json]
@@ -57,8 +58,9 @@ node scripts/auto-api-test.mjs report <path> [--file <报告>] [--assertions] [-
 
 | 子命令 | 参数 | 行为 |
 | - | - | - |
-| `new` | `path`、可选流程描述、`--force` | 用 `templates/test-flow.md` 生成新流程；创建同级 `params.json` 与 `response/` |
+| `new` | 可选 `path`、可选流程描述、`--force`、`--name` | 用 `templates/test-flow.md` 生成新流程；创建同级 `params.json` 与 `response/`；配置了 `autoTestPath` 时可省略 `path`，文件落到默认目录，文件名取第一个接口步骤名或 `--name` |
 | `new-doc` | `path`、可选接口描述、`--force` | 用 `templates/api-doc.md` 生成单接口文档；只写文件名时落到 `apiPath` 目录 |
+| `set` | 可选变量名、可选变量值、`--json` | 读写 `.auto-api-test/config.json` 的 `apiPath`/`autoTestPath`；不带参数列出当前配置，只给变量名查单项，给变量名+值写入（保留其他键） |
 | `run` | `path`、`--timeout`、`--check`、`--json`、`--persist-params` | 解析并执行；报告写入同级 `response/`；`--persist-params` 回写 `=> param.xxx` 赋值；文本输出带每步断言数与失败断言明细，`--json` 的 `steps[].assertions`/`failedOps`/`responseCode` 给结构化明细 |
 | `results` | `path`、`--json`、`--prune`、`--keep` | 列出该文件的历史报告；`--prune` 删除旧报告，默认保留最新 1 份，`--keep 0` 清空 |
 | `report` | `path`、`--file`、`--assertions`、`--body`、`--full`、`--json` | 读取报告内嵌数据，打印步骤、断言通过数与失败明细；`path` 可为 Markdown（取最新报告）或 `.html`；退出码 0 全过 / 1 有失败 / 2 报告不存在或无法解析 |
@@ -74,7 +76,7 @@ node scripts/auto-api-test.mjs report <path> [--file <报告>] [--assertions] [-
 
 ## 接口集合
 
-- 配置：项目根目录 `.auto-api-test/config.json`，形如 `{"apiPath": "docs/apiCollects"}`；`apiPath` 相对该文件所在目录解析。
+- 配置：项目根目录 `.auto-api-test/config.json`，形如 `{"apiPath": "docs/apiCollects", "autoTestPath": "tests/api"}`；两个键都相对该文件所在目录解析，可只写其中一个。`apiPath` 是接口文档目录，`autoTestPath` 是测试流程默认目录。
 - 查找：从 cwd 向上逐级找；找不到再退到测试文件所在目录向上找。没有配置时，不引用接口文档的流程照常运行。
 - 文档：一份 Markdown 一个接口，二级标题固定 11 段（`url`、`请求头参数`、`path 参数`、`query 参数`、`param 参数`、`请求体参数`、`响应体结构`、`响应体示例`、`断言`、`前置操作`、`后置操作`）。
 - `param 参数` 的编码由 `请求头参数` 的 `Content-Type` 决定：`application/x-www-form-urlencoded`（未声明时的默认）或 `multipart/form-data`；其他类型报错。
@@ -84,6 +86,21 @@ node scripts/auto-api-test.mjs report <path> [--file <报告>] [--assertions] [-
 - 叠加：接口规格取自文档；断言与前后置操作按「文档在前、流程在后」拼接，报告里带来源徽标。
 - 覆盖：引用文档的步骤可写 `请求头参数`、`path 参数`、`query 参数`、`param 参数`、`请求体参数`，按参数名整行替换文档同名行；文档独有行保留，流程新增参数追加，写 `无` 表示不覆盖。覆盖行的 `{变量}` 与 `file` 路径按流程文件解析，`--check` 一并校验并输出「覆盖参数：N 项」。
 - 实现：`lib/config.mjs` 负责配置与路径，`lib/parser.mjs` 的 `parseApiDoc` 负责文档解析，`lib/runner.mjs` 的 `mergeStepWithDoc` 负责叠加。
+
+### 配置读写（set）
+
+```bash
+node scripts/auto-api-test.mjs set                              # 列出 apiPath / autoTestPath 与解析后的目录
+node scripts/auto-api-test.mjs set autoTestPath                 # 查单项
+node scripts/auto-api-test.mjs set apiPath "docs/apiCollects"   # 写入，保留其他键
+node scripts/auto-api-test.mjs set autoTestPath "tests/api"
+node scripts/auto-api-test.mjs set --json                       # { configPath, values, resolved }
+```
+
+- 没有配置文件时在当前目录新建 `.auto-api-test/config.json`；写入用 `JSON.stringify(parsed, null, 2)` + 换行。
+- 值不能为空；未知配置项退出码 2，并列出 `CONFIG_KEYS`。
+- 目标目录不存在只提示 `mkdir -p`，不自动创建。
+- 设置 `autoTestPath` 后，`new` 可省略 `path`：第一个参数像描述行（`1.` 开头、`前置:` 开头、含空格）时整串当描述，像路径（`.md`、含 `/`、`./`、绝对路径）时仍按路径处理，裸文件名落到默认目录。
 
 ## 回归
 
@@ -98,7 +115,7 @@ node scripts/auto-api-test.mjs results examples/user-flow.md --prune
 node --test scripts/test/regression.test.mjs
 ```
 
-`--persist-params` 会把 `token`、`lastOrderId` 写进 `examples/params.json`，验证完记得恢复原样。`api-flow.md` 覆盖接口文档引用、叠加、参数覆盖与 multipart 上传（5/5 通过），回归用例覆盖文档解析、配置查找、参数覆盖、`--check` 报错、报告内嵌数据、`report`、`results --prune`、`.size` 告警与旧报告兼容。
+`--persist-params` 会把 `token`、`lastOrderId` 写进 `examples/params.json`，验证完记得恢复原样。`api-flow.md` 覆盖接口文档引用、叠加、参数覆盖与 multipart 上传（5/5 通过），回归用例覆盖文档解析、配置查找与写入、`set` 子命令、`autoTestPath` 下 `new` 省略 path、参数覆盖、`--check` 报错、报告内嵌数据、`report`、`results --prune`、`.size` 告警与旧报告兼容。
 
 ## 模块
 
@@ -110,8 +127,8 @@ node --test scripts/test/regression.test.mjs
 | `lib/runner.mjs` | 合并公共参数、执行前置条件与测试步骤、发请求、统计断言、`--check` 的断言写法告警 |
 | `lib/report.mjs` | 渲染 HTML、写入 `response/`、时间戳与重名后缀、生成内嵌结构化数据 |
 | `lib/inspect.mjs` | `report` 子命令：定位报告、解析内嵌数据、格式化输出；旧报告退回 meta 摘要 |
-| `lib/scaffold.mjs` | `new` / `new-doc` 子命令：从模板生成流程与接口文档 |
-| `lib/config.mjs` | 接口集合配置：查找 `.auto-api-test/config.json`、校验 `apiPath`、解析文档引用路径 |
+| `lib/scaffold.mjs` | `new` / `new-doc` 子命令：从模板生成流程与接口文档；`new` 支持 `defaultDir`（autoTestPath）与 `--name` |
+| `lib/config.mjs` | 项目配置：查找 `.auto-api-test/config.json`、读取 `apiPath`/`autoTestPath`、`setConfigValue` 写入、校验 `apiPath`、解析文档引用路径 |
 | `lib/results.mjs` | `results` 子命令：扫描并读取历史报告、`--prune` 清理旧报告 |
 
 ## HTML 模板占位符
