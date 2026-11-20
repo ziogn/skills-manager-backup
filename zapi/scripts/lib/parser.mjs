@@ -459,6 +459,13 @@ function parseStep(node, expectedNumber, lines, file, sectionLabel) {
     sectionNodes.push({ canonical, node: child });
   }
 
+  if (sections.has("条件") && sections.has("url")) {
+    throw new TestFileError("接口步骤不能写「条件」；条件步骤请只写「所属条件分支」「条件」", {
+      file,
+      line: sections.get("条件").line,
+    });
+  }
+
   const kind = sections.has("条件") ? "condition" : "interface";
   if (kind === "condition") {
     if (docRef) {
@@ -488,12 +495,6 @@ function parseStep(node, expectedNumber, lines, file, sectionLabel) {
     }
   } else {
     for (const { canonical, node: child } of sectionNodes) {
-      if (canonical === "条件") {
-        throw new TestFileError("接口步骤不能写「条件」；条件步骤请只写「所属条件分支」「条件」", {
-          file,
-          line: child.line,
-        });
-      }
       if (
         docRef &&
         canonical !== "所属条件分支" &&

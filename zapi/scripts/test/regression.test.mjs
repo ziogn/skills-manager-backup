@@ -1019,4 +1019,438 @@ test("new-doc 在配置缺少 apiPath 时给出明确错误", async () => {
   await fs.rm(root, { recursive: true, force: true });
 });
 
+function conditionFlowText(steps) {
+  return `# condition-flow
+
+## 公共参数声明
+
+> ./params.json
+
+## 前置条件
+
+无
+
+## 测试流程
+
+${steps}
+`;
+}
+
+function flagFetch(calls) {
+  return async (url) => {
+    const target = String(url);
+    calls.push(target);
+    let body = { code: 0 };
+    if (target.includes("/api/flags/beta")) body = { code: 0, data: { name: "beta", enabled: false } };
+    else if (target.includes("/api/flags/stable")) body = { code: 0, data: { name: "stable", enabled: true } };
+    else if (target.includes("/api/orders")) body = { code: 0, data: { records: [] } };
+    return new Response(JSON.stringify(body), {
+      status: 200,
+      headers: { "content-type": "application/json" },
+    });
+  };
+}
+
+async function makeConditionProject(steps) {
+  const root = await makeTempProject();
+  await fs.writeFile(path.join(root, "params.json"), JSON.stringify({ baseUrl: "http://127.0.0.1:1" }));
+  const flowPath = path.join(root, "condition-flow.md");
+  await fs.writeFile(flowPath, conditionFlowText(steps));
+  return { root, flowPath };
+}
+
+test("parseTestFile 解析条件步骤与所属条件分支", () => {
+  const text = conditionFlowText(`### 1. 查询开关
+
+#### url
+
+GET {baseUrl}/api/flags/beta
+
+#### 断言
+
+1. assert response.code == 200, ok
+
+### 2. 判断开关
+
+#### 条件
+
+1. \`steps[1].response.body.data.enabled == true\`
+2. \`assert param.token != null, '未登录'\`
+
+### 3. 查询用户
+
+#### 所属条件分支
+2:true
+
+#### url
+
+GET {baseUrl}/api/users/1
+
+#### 断言
+
+1. assert response.code == 200, ok`);
+  const ast = parseTestFile(text, "/tmp/condition-flow.md");
+  assert.equal(ast.steps[1].kind, "condition");
+  assert.equal(ast.steps[1].conditions.length, 2);
+  assert.equal(ast.steps[1].conditions[0].statement.kind, "expr");
+  assert.equal(ast.steps[1].conditions[1].statement.kind, "assert");
+  assert.equal(ast.steps[1].conditions[1].statement.message, "未登录");
+  assert.equal(ast.steps[2].kind, "interface");
+  assert.deepEqual(
+    ast.steps[2].branch.map((ref) => [ref.number, ref.expected]),
+    [[2, true]],
+  );
+});
+
+test("条件步骤与条件分支的解析约束", () => {
+  const parse = (steps) => parseTestFile(conditionFlowText(steps), "/tmp/condition-flow.md");
+  assert.throws(
+    () =>
+      parse(`### 1. 判断
+
+> user-detail.md
+
+#### 条件
+
+1. \`response.code == 200\``),
+    (err) => err instanceof TestFileError && /条件步骤不能引用接口文档/.test(err.message),
+  );
+  assert.throws(
+    () =>
+      parse(`### 1. 查询
+
+#### url
+
+GET {baseUrl}/api/x
+
+#### 条件
+
+1. \`response.code == 200\`
+
+#### 断言
+
+1. assert response.code == 200, ok`),
+    (err) => err instanceof TestFileError && /接口步骤不能写「条件」/.test(err.message),
+  );
+  assert.throws(
+    () =>
+      parse(`### 1. 判断
+
+#### 条件
+
+1. \`response.body.code => param.code\``),
+    (err) => err instanceof TestFileError && /不能使用 => 赋值/.test(err.message),
+  );
+  assert.throws(
+    () =>
+      parse(`### 1. 查询
+
+#### 所属条件分支
+2:true
+
+#### url
+
+GET {baseUrl}/api/x
+
+#### 断言
+
+1. assert response.code == 200, ok
+
+### 2. 判断
+
+#### 条件
+
+1. \`response.code == 200\``),
+    (err) => err instanceof TestFileError && /只能引用前面的条件步骤/.test(err.message),
+  );
+  assert.throws(
+    () =>
+      parse(`### 1. 查询
+
+#### url
+
+GET {baseUrl}/api/x
+
+#### 断言
+
+1. assert response.code == 200, ok
+
+### 2. 查询二
+
+#### 所属条件分支
+1:true
+
+#### url
+
+GET {baseUrl}/api/y
+
+#### 断言
+
+1. assert response.code == 200, ok`),
+    (err) => err instanceof TestFileError && /只能引用条件步骤/.test(err.message),
+  );
+});
+
+test("条件步骤按 true/false 分支执行，未命中的步骤跳过", async () => {
+  const steps = `### 1. 查询 beta 开关
+
+#### url
+
+GET {baseUrl}/api/flags/beta
+
+#### 断言
+
+1. assert response.code == 200, ok
+
+### 2. 判断 beta 开关
+
+#### 条件
+
+1. \`steps[1].response.body.data.enabled == true\`
+
+### 3. 查询用户（beta 开启时）
+
+#### 所属条件分支
+2:true
+
+#### url
+
+GET {baseUrl}/api/users/1
+
+#### 断言
+
+1. assert response.code == 200, ok
+
+### 4. 查询 stable 开关
+
+#### 所属条件分支
+2:false
+
+#### url
+
+GET {baseUrl}/api/flags/stable
+
+#### 断言
+
+1. assert response.code == 200, ok
+
+### 5. 判断 stable 开关
+
+#### 所属条件分支
+2:false
+
+#### 条件
+
+1. \`assert steps[4].response.body.data.enabled == true, 'stable 未开启'\`
+
+### 6. 查询订单
+
+#### 所属条件分支
+2:false
+5:true
+
+#### url
+
+GET {baseUrl}/api/orders
+
+#### 断言
+
+1. assert response.code == 200, ok
+
+### 7. 健康检查
+
+#### 所属条件分支
+2:false
+5:false
+
+#### url
+
+GET {baseUrl}/api/health
+
+#### 断言
+
+1. assert response.code == 200, ok`;
+  const { root, flowPath } = await makeConditionProject(steps);
+  const calls = [];
+  const result = await runTestFile(flowPath, { fetchImpl: flagFetch(calls), cwd: root });
+  assert.deepEqual(
+    result.steps.map((step) => step.status),
+    ["passed", "passed", "skipped", "passed", "passed", "passed", "skipped"],
+  );
+  assert.equal(result.steps[1].conditionResult, false);
+  assert.equal(result.steps[1].conditions[0].passed, false);
+  assert.equal(result.steps[1].conditions[0].valueText, "false");
+  assert.match(result.steps[2].skippedReason, /条件步骤 2 结果为 false/);
+  assert.equal(result.steps[2].request, null);
+  assert.equal(result.steps[4].conditionResult, true);
+  assert.match(result.steps[6].skippedReason, /条件步骤 5 结果为 true/);
+  assert.equal(calls.length, 3);
+  const summary = summarize(result.steps);
+  assert.equal(summary.total, 7);
+  assert.equal(summary.passed, 5);
+  assert.equal(summary.failed, 0);
+  assert.equal(summary.skipped, 2);
+  await fs.rm(root, { recursive: true, force: true });
+});
+
+test("条件求值报错时条件步骤失败，引用它的步骤跳过", async () => {
+  const steps = `### 1. 查询
+
+#### url
+
+GET {baseUrl}/api/flags/beta
+
+#### 断言
+
+1. assert response.code == 200, ok
+
+### 2. 判断
+
+#### 条件
+
+1. \`steps[9].response.body.code == 0\`
+
+### 3. 查询用户
+
+#### 所属条件分支
+2:true
+
+#### url
+
+GET {baseUrl}/api/users/1
+
+#### 断言
+
+1. assert response.code == 200, ok`;
+  const { root, flowPath } = await makeConditionProject(steps);
+  const calls = [];
+  const result = await runTestFile(flowPath, { fetchImpl: flagFetch(calls), cwd: root });
+  assert.equal(result.steps[1].status, "failed");
+  assert.equal(result.steps[1].conditionResult, null);
+  assert.match(result.steps[1].error, /求值失败/);
+  assert.equal(result.steps[2].status, "skipped");
+  assert.match(result.steps[2].skippedReason, /条件步骤 2 未执行/);
+  assert.equal(calls.length, 1);
+  await fs.rm(root, { recursive: true, force: true });
+});
+
+test("报告渲染条件步骤、分支与跳过", async () => {
+  const html = await renderReport({
+    flow: { ast: { title: "条件报告" }, absPath: "/tmp/condition-report.md" },
+    steps: [
+      {
+        section: "测试流程",
+        number: 1,
+        name: "查询开关",
+        kind: "interface",
+        status: "passed",
+        method: "GET",
+        url: "http://127.0.0.1:1/api/flags/beta",
+        durationMs: 1,
+        request: { method: "GET", url: "http://127.0.0.1:1/api/flags/beta", headers: {}, path: {}, query: {}, body: null },
+        response: { code: 200, statusText: "OK", durationMs: 1, headers: {}, body: { code: 0 } },
+        assertions: [],
+        preOps: [],
+        postOps: [],
+        branch: [],
+        conditions: [],
+        conditionResult: null,
+        skippedReason: null,
+      },
+      {
+        section: "测试流程",
+        number: 2,
+        name: "判断开关",
+        kind: "condition",
+        status: "passed",
+        method: null,
+        url: null,
+        durationMs: 0,
+        request: null,
+        response: null,
+        assertions: [],
+        preOps: [],
+        postOps: [],
+        branch: [],
+        conditions: [
+          { number: 1, expr: "steps[1].response.body.code == 0", message: "", source: "steps[1].response.body.code == 0", passed: false, valueText: "false", error: null },
+        ],
+        conditionResult: false,
+        skippedReason: null,
+      },
+      {
+        section: "测试流程",
+        number: 3,
+        name: "查询用户",
+        kind: "interface",
+        status: "skipped",
+        method: "GET",
+        url: "http://127.0.0.1:1/api/users/1",
+        durationMs: 0,
+        request: null,
+        response: null,
+        assertions: [],
+        preOps: [],
+        postOps: [],
+        branch: [{ number: 2, expected: true }],
+        conditions: [],
+        conditionResult: null,
+        skippedReason: "条件步骤 2 结果为 false，本步骤要求 true",
+      },
+    ],
+    summary: { total: 3, passed: 2, failed: 0, skipped: 1, durationMs: 1, assertions: { total: 0, passed: 0, failed: 0 } },
+  });
+  assert.match(html, /step--skipped/);
+  assert.match(html, /badge--skipped/);
+  assert.match(html, /condition-ref--false/);
+  assert.match(html, /branch-ref/);
+  assert.match(html, /条件步骤 2 结果为 false/);
+  const match = /<script type="application\/json" id="zapi-data">([\s\S]*?)<\/script>/.exec(html);
+  assert.ok(match, "报告应包含内嵌数据");
+  const data = JSON.parse(match[1]);
+  assert.equal(data.summary.skipped, 1);
+  assert.equal(data.steps[1].kind, "condition");
+  assert.equal(data.steps[1].conditionResult, false);
+  assert.equal(data.steps[1].conditions[0].passed, false);
+  assert.deepEqual(data.steps[2].branch, [{ number: 2, expected: true }]);
+  assert.equal(data.steps[2].skippedReason, "条件步骤 2 结果为 false，本步骤要求 true");
+});
+
+test("--check 统计条件步骤与条件分支引用", async () => {
+  const steps = `### 1. 查询开关
+
+#### url
+
+GET {baseUrl}/api/flags/beta
+
+#### 断言
+
+1. assert response.code == 200, ok
+
+### 2. 判断开关
+
+#### 条件
+
+1. \`steps[1].response.body.data.enabled == true\`
+
+### 3. 查询用户
+
+#### 所属条件分支
+2:true
+
+#### url
+
+GET {baseUrl}/api/users/1
+
+#### 断言
+
+1. assert response.code == 200, ok`;
+  const { root, flowPath } = await makeConditionProject(steps);
+  const result = spawnSync(process.execPath, [CLI, "run", flowPath, "--check"], { cwd: root, encoding: "utf8" });
+  assert.equal(result.status, 0);
+  assert.match(result.stdout, /条件步骤：1 个（条件分支引用 1 处）/);
+  await fs.rm(root, { recursive: true, force: true });
+});
+
+
 
