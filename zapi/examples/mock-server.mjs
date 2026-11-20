@@ -142,6 +142,18 @@ const server = http.createServer(async (req, res) => {
       return;
     }
 
+    // 开关端点：验证条件步骤按接口结果走不同分支（beta 关闭、stable 开启）。
+    if (req.method === "GET" && /^\/api\/flags\/[\w-]+$/.test(pathname)) {
+      const name = pathname.split("/").pop();
+      const flags = { beta: false, stable: true };
+      if (!(name in flags)) {
+        sendJson(res, 404, { code: 404, message: "flag not found" });
+        return;
+      }
+      sendJson(res, 200, { code: 0, message: "ok", data: { name, enabled: flags[name] } });
+      return;
+    }
+
     if (req.method === "GET" && /^\/api\/users\/\d+$/.test(pathname)) {
       if (!authorized(req)) {
         sendJson(res, 401, { code: 401, message: "unauthorized" });

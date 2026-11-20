@@ -60,18 +60,20 @@
   .meta div { display: flex; gap: 8px; align-items: baseline; }
   .meta dt { color: var(--muted); font-size: 12px; }
   .meta dd { margin: 0; font-size: 13px; }
-  .stats { display: grid; grid-template-columns: repeat(4, minmax(0, 1fr)); gap: 12px; margin: 20px 0 24px; }
+  .stats { display: grid; grid-template-columns: repeat(auto-fit, minmax(140px, 1fr)); gap: 12px; margin: 20px 0 24px; }
   .stat { background: var(--panel); border: 1px solid var(--border); border-radius: 12px; padding: 14px 16px; box-shadow: var(--shadow); }
   .stat-value { display: block; font-size: 22px; font-weight: 650; line-height: 1.2; }
   .stat-label { display: block; margin-top: 2px; color: var(--muted); font-size: 12px; }
   .stat--pass .stat-value { color: var(--pass); }
   .stat--fail .stat-value { color: var(--fail); }
+  .stat--skip .stat-value { color: var(--muted); }
   .toolbar { display: flex; align-items: center; gap: 8px; flex-wrap: wrap; margin: 0 0 14px; }
   .toolbar button { font: inherit; font-size: 12px; padding: 5px 12px; border-radius: 8px; border: 1px solid var(--border); background: var(--panel); color: var(--text); cursor: pointer; }
   .toolbar button:hover { border-color: var(--accent); color: var(--accent); }
   .toolbar .hint { margin-left: auto; color: var(--muted); font-size: 12px; }
   .step { background: var(--panel); border: 1px solid var(--border); border-radius: 14px; margin-bottom: 18px; box-shadow: var(--shadow); overflow: hidden; }
   .step--failed { border-color: color-mix(in srgb, var(--fail) 45%, var(--border)); }
+  .step--skipped { border-color: color-mix(in srgb, var(--muted) 35%, var(--border)); }
   .step-header { display: flex; align-items: center; gap: 10px; flex-wrap: wrap; padding: 14px 18px; cursor: pointer; user-select: none; list-style: none; }
   .step-header::-webkit-details-marker { display: none; }
   .step-header:hover { background: color-mix(in srgb, var(--accent) 6%, transparent); }
@@ -83,6 +85,11 @@
   .badge { padding: 2px 9px; border-radius: 999px; font-size: 12px; font-weight: 600; }
   .badge--passed { color: var(--pass); background: var(--pass-bg); }
   .badge--failed { color: var(--fail); background: var(--fail-bg); }
+  .badge--skipped { color: var(--muted); background: var(--code-bg); }
+  .kind-ref, .branch-ref, .condition-ref { padding: 1px 7px; border-radius: 6px; font-size: 11px; border: 1px solid var(--border); color: var(--muted); background: var(--code-bg); }
+  .branch-ref { color: var(--accent); border-color: color-mix(in srgb, var(--accent) 35%, transparent); background: color-mix(in srgb, var(--accent) 10%, transparent); }
+  .condition-ref--true { color: var(--pass); border-color: color-mix(in srgb, var(--pass) 35%, transparent); background: var(--pass-bg); }
+  .condition-ref--false { color: var(--fail); border-color: color-mix(in srgb, var(--fail) 35%, transparent); background: var(--fail-bg); }
   .method { display: inline-block; padding: 1px 7px; border-radius: 6px; font-size: 11px; font-weight: 700; letter-spacing: 0.03em; background: var(--code-bg); color: var(--muted); }
   .method--get { color: #0369a1; background: #e0f2fe; }
   .method--post { color: #15803d; background: #dcfce7; }
@@ -141,6 +148,13 @@
   .alert { margin-top: 14px; padding: 10px 12px; border-radius: 8px; border: 1px solid color-mix(in srgb, var(--fail) 40%, var(--border)); background: var(--fail-bg); }
   .alert strong { display: block; font-size: 12px; color: var(--fail); margin-bottom: 2px; }
   .alert p { margin: 0; font-size: 12px; word-break: break-word; }
+  .alert--skip { border-color: color-mix(in srgb, var(--muted) 35%, var(--border)); background: var(--code-bg); }
+  .alert--skip strong { color: var(--muted); }
+  .condition-result { margin: 12px 0 0; font-size: 12px; color: var(--muted); }
+  .condition-result strong { font-size: 13px; }
+  .condition-result--true { color: var(--pass); }
+  .condition-result--false { color: var(--fail); }
+  .condition-result--unknown { color: var(--muted); }
   .muted { color: var(--muted); font-size: 12px; }
   footer { margin-top: 28px; color: var(--muted); font-size: 12px; text-align: center; }
   @media print {

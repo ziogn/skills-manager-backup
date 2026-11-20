@@ -294,8 +294,17 @@ async function cmdRun(args) {
   if (flags.check) {
     try {
       const result = await checkTestFile(target);
-      const preCount = result.ast.preconditions.steps.length;
-      const flowCount = result.ast.steps.length;
+      const preSteps = result.ast.preconditions.steps;
+      const flowSteps = result.ast.steps;
+      const preCount = preSteps.length;
+      const flowCount = flowSteps.length;
+      const preConditionCount = preSteps.filter((step) => step.kind === "condition").length;
+      const flowConditionCount = flowSteps.filter((step) => step.kind === "condition").length;
+      const conditionCount = preConditionCount + flowConditionCount;
+      const branchCount = [...preSteps, ...flowSteps].reduce(
+        (sum, step) => sum + (step.branch ? step.branch.length : 0),
+        0,
+      );
       const preRefs = result.ast.preconditions.fileRefs.length;
       if (flags.json) {
         console.log(
@@ -306,6 +315,8 @@ async function cmdRun(args) {
               steps: preCount + flowCount,
               flowSteps: flowCount,
               preconditionSteps: preCount,
+              conditionSteps: conditionCount,
+              branches: branchCount,
               preconditionFiles: preRefs,
               apiDocs: result.docs.length,
               uploads: result.uploads.length,
@@ -320,7 +331,14 @@ async function cmdRun(args) {
         return 0;
       }
       console.log(`校验通过：${result.absPath}`);
-      console.log(`接口步骤：${preCount + flowCount} 个（测试流程 ${flowCount}，前置条件 ${preCount}）`);
+      console.log(
+        `接口步骤：${preCount + flowCount - conditionCount} 个（测试流程 ${
+          flowCount - flowConditionCount
+        }，前置条件 ${preCount - preConditionCount}）`,
+      );
+      if (conditionCount > 0) {
+        console.log(`条件步骤：${conditionCount} 个（条件分支引用 ${branchCount} 处）`);
+      }
       if (preRefs > 0) console.log(`前置流程：${preRefs} 个文件引用`);
       if (result.docs.length > 0) console.log(`接口文档：${result.docs.length} 个引用`);
       if (result.uploads.length > 0) console.log(`上传文件：${result.uploads.length} 个`);
@@ -380,8 +398,24 @@ async function cmdRun(args) {
             section: step.section,
             number: step.number,
             name: step.name,
+            kind: step.kind || "interface",
             method: step.method,
             url: step.url,
+            branch: (step.branch || []).map((ref) => ({
+              number: ref.number,
+              expected: Boolean(ref.expected),
+            })),
+            conditionResult:
+              step.conditionResult === true ? true : step.conditionResult === false ? false : null,
+            conditions: (step.conditions || []).map((item) => ({
+              number: item.number,
+              expr: item.expr,
+              message: item.message || "",
+              passed: Boolean(item.passed),
+              valueText: item.valueText ?? null,
+              error: item.error || null,
+            })),
+            skippedReason: step.skippedReason || null,
             status: step.status,
             durationMs: step.durationMs,
             error: step.error,
@@ -412,18 +446,44 @@ async function cmdRun(args) {
   } else {
     console.log(`流程：${flow.ast.title}`);
     console.log(`文件：${flow.absPath}`);
-    console.log(`步骤：${summary.passed} 通过 / ${summary.failed} 失败 / 共 ${summary.total}`);
+    console.log(
+      `步骤：${summary.passed} 通过 / ${summary.failed} 失败${
+        summary.skipped > 0 ? ` / ${summary.skipped} 跳过` : ""
+      } / 共 ${summary.total}`,
+    );
     if (summary.assertions.total > 0) {
       console.log(`断言：${summary.assertions.passed}/${summary.assertions.total} 通过`);
     }
     console.log(`耗时：${summary.durationMs} ms`);
     for (const step of steps) {
-      const mark = step.status === "passed" ? "✓" : "✗";
+      const mark = step.status === "passed" ? "✓" : step.status === "skipped" ? "-" : "✗";
       const counts = countAssertions([step]);
       const countText = counts.total > 0 ? `（断言 ${counts.passed}/${counts.total}）` : "";
+      const conditionText =
+        step.kind === "condition"
+          ? `（条件 ${
+              step.conditionResult === true
+                ? "true"
+                : step.conditionResult === false
+                  ? "false"
+                  : "未得出"
+            }）`
+          : "";
+      const note =
+        step.status === "skipped"
+          ? ` — 跳过：${step.skippedReason || "所属条件分支不满足"}`
+          : step.error
+            ? ` — ${step.error}`
+            : "";
       console.log(
-        `  ${mark} [${step.section}] ${step.number}. ${step.name}${countText}${step.error ? ` — ${step.error}` : ""}`,
+        `  ${mark} [${step.section}] ${step.number}. ${step.name}${conditionText}${countText}${note}`,
       );
+      for (const item of step.conditions || []) {
+        if (item.passed) continue;
+        const detail =
+          item.error || item.message || (item.valueText != null ? `实际值：${item.valueText}` : "");
+        console.log(`      条件 ✗：${item.expr}${detail ? ` — ${detail}` : ""}`);
+      }
       for (const item of step.assertions || []) {
         if (item.passed) continue;
         const detail = item.error || item.message;

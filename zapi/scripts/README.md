@@ -17,6 +17,9 @@ node examples/mock-server.mjs
 # 终端 B：运行示例流程
 node scripts/zapi.mjs run examples/user-flow.md
 
+# 条件步骤示例（true/false 分支、跳过）
+node scripts/zapi.mjs run examples/conditional-flow.md
+
 # 查看历史结果
 node scripts/zapi.mjs results examples/user-flow.md
 
@@ -43,6 +46,22 @@ node scripts/zapi.mjs results examples/user-flow.md --prune
 报告：.../examples/response/user-flow-20261118161230.html
 ```
 
+条件步骤示例（`examples/conditional-flow.md`，第 2 步条件不成立、第 5 步条件成立，第 3、7 步被跳过）：
+
+```
+步骤：6 通过 / 0 失败 / 2 跳过 / 共 8
+断言：9/9 通过
+  ✓ [前置流程 login-flow.md] 1. 登录获取令牌（断言 3/3）
+  ✓ [测试流程] 1. 查询 beta 开关（断言 2/2）
+  ✓ [测试流程] 2. 判断 beta 开关是否开启（条件 false）
+      条件 ✗：steps[1].response.body.data.enabled == true — 实际值：false
+  - [测试流程] 3. 查询用户详情（beta 开启时） — 跳过：条件步骤 2 结果为 false，本步骤要求 true
+  ✓ [测试流程] 4. 查询 stable 开关（beta 关闭时）（断言 2/2）
+  ✓ [测试流程] 5. 判断 stable 开关是否开启（条件 true）
+  ✓ [测试流程] 6. 查询订单列表（beta 关闭且 stable 开启）（断言 2/2）
+  - [测试流程] 7. 服务健康检查（beta 关闭且 stable 关闭） — 跳过：条件步骤 5 结果为 true，本步骤要求 false
+```
+
 ## 命令
 
 ```bash
@@ -61,7 +80,7 @@ node scripts/zapi.mjs report <path> [--file <报告>] [--assertions] [--body] [-
 | `new` | 可选 `path`、可选流程描述、`--force`、`--name` | 用 `templates/test-flow.md` 生成新流程；创建同级 `params.json` 与 `response/`；配置了 `autoTestPath` 时可省略 `path`，文件落到默认目录，文件名取第一个接口步骤名或 `--name` |
 | `new-doc` | `path`、可选接口描述、`--force` | 用 `templates/api-doc.md` 生成单接口文档；只写文件名时落到 `apiPath` 目录 |
 | `set` | 可选变量名、可选变量值、`--json` | 读写 `.zapi/config.json` 的 `apiPath`/`autoTestPath`；不带参数列出当前配置，只给变量名查单项，给变量名+值写入（保留其他键） |
-| `run` | `path`、`--timeout`、`--check`、`--json`、`--persist-params` | 解析并执行；报告写入同级 `response/`；`--persist-params` 回写 `=> param.xxx` 赋值；文本输出带每步断言数与失败断言明细，`--json` 的 `steps[].assertions`/`failedOps`/`responseCode` 给结构化明细 |
+| `run` | `path`、`--timeout`、`--check`、`--json`、`--persist-params` | 解析并执行；报告写入同级 `response/`；`--persist-params` 回写 `=> param.xxx` 赋值；文本输出带每步断言数、条件结果、跳过原因与失败断言明细，`--json` 的 `steps[].assertions`/`failedOps`/`responseCode`/`kind`/`branch`/`conditionResult`/`skippedReason` 给结构化明细 |
 | `results` | `path`、`--json`、`--prune`、`--keep` | 列出该文件的历史报告；`--prune` 删除旧报告，默认保留最新 1 份，`--keep 0` 清空 |
 | `report` | `path`、`--file`、`--assertions`、`--body`、`--full`、`--json` | 读取报告内嵌数据，打印步骤、断言通过数与失败明细；`path` 可为 Markdown（取最新报告）或 `.html`；退出码 0 全过 / 1 有失败 / 2 报告不存在或无法解析 |
 
@@ -102,6 +121,17 @@ node scripts/zapi.mjs set --json                       # { configPath, values, r
 - 目标目录不存在只提示 `mkdir -p`，不自动创建。
 - 设置 `autoTestPath` 后，`new` 可省略 `path`：第一个参数像描述行（`1.` 开头、`前置:` 开头、含空格）时整串当描述，像路径（`.md`、含 `/`、`./`、绝对路径）时仍按路径处理，裸文件名落到默认目录。
 
+## 条件步骤与条件分支
+
+- 条件步骤不发请求，只对前面步骤的结果求值：三级标题 + 四级标题 `条件`（必填），正文是有序列表，每行 `表达式` 或 `assert 表达式, 消息`；全部为真 → 条件成立，任一为假 → 条件不成立，步骤本身仍算通过。
+- 作用域：`response`（上一步响应）、`request`（条件步骤里为 `null`）、`param`、`steps`；`steps[N]` 是同一章节第 N 步的 `{ request, response, status, assertions }`。
+- 条件里禁止 `=> param.xxx` 赋值；求值报错 → 条件步骤失败，后续引用它的步骤跳过。
+- `所属条件分支`（可选，必须是第一个四级标题）：每行 `N:true` / `N:false`（也接受 `是/否/真/假`），多行 AND；只能引用同一章节内序号更小的条件步骤；写 `无` 表示不限制。
+- 执行：`runSteps` 维护 `conditions`（序号 → 布尔）与 `lastResponse`；分支不满足的步骤 `status = "skipped"`，不发请求、不执行断言，`skippedReason` 记录原因；条件步骤通过后才写入 `conditions`。
+- 解析：`parseStep` 按是否含 `条件` 段判定 `kind = "condition" | "interface"`；条件步骤禁止 `docRef` 与接口段，接口步骤禁止 `条件`；`validateBranches` 校验引用序号小于当前步、目标存在且是条件步骤。
+- 报告：跳过步骤 `step--skipped`，条件步骤显示「条件步骤」与「条件成立/不成立」，带分支的步骤显示「分支 2:true」；汇总单列「跳过 N」。
+- 示例：`examples/conditional-flow.md`（7 步，2 个条件步骤，2 步跳过）。
+
 ## 回归
 
 改完脚本或文档后，先用本地 mock 跑示例，确认 5/5 通过再跑真实流程：
@@ -110,22 +140,23 @@ node scripts/zapi.mjs set --json                       # { configPath, values, r
 node examples/mock-server.mjs &
 node scripts/zapi.mjs run examples/user-flow.md --persist-params
 node scripts/zapi.mjs run examples/api-flow.md
+node scripts/zapi.mjs run examples/conditional-flow.md
 node scripts/zapi.mjs report examples/user-flow.md
 node scripts/zapi.mjs results examples/user-flow.md --prune
 node --test scripts/test/regression.test.mjs
 ```
 
-`--persist-params` 会把 `token`、`lastOrderId` 写进 `examples/params.json`，验证完记得恢复原样。`api-flow.md` 覆盖接口文档引用、叠加、参数覆盖与 multipart 上传（5/5 通过），回归用例覆盖文档解析、配置查找与写入、`set` 子命令、`autoTestPath` 下 `new` 省略 path、参数覆盖、`--check` 报错、报告内嵌数据、`report`、`results --prune`、`.size` 告警与旧报告兼容。
+`--persist-params` 会把 `token`、`lastOrderId` 写进 `examples/params.json`，验证完记得恢复原样。`api-flow.md` 覆盖接口文档引用、叠加、参数覆盖与 multipart 上传（5/5 通过）；`conditional-flow.md` 覆盖条件步骤、true/false 分支与跳过（6 通过 / 0 失败 / 2 跳过）。回归用例覆盖文档解析、配置查找与写入、`set` 子命令、`autoTestPath` 下 `new` 省略 path、参数覆盖、`--check` 报错、报告内嵌数据、`report`、`results --prune`、`.size` 告警、条件步骤解析/分支校验/执行跳过与旧报告兼容。
 
 ## 模块
 
 | 文件 | 职责 |
 | - | - |
 | `zapi.mjs` | CLI 入口，参数解析与输出 |
-| `lib/parser.mjs` | 章节、编号、表格、DSL 语句的解析与校验 |
-| `lib/dsl.mjs` | 表达式求值、`{变量}` 替换、`param` 读写 |
-| `lib/runner.mjs` | 合并公共参数、执行前置条件与测试步骤、发请求、统计断言、`--check` 的断言写法告警 |
-| `lib/report.mjs` | 渲染 HTML、写入 `response/`、时间戳与重名后缀、生成内嵌结构化数据 |
+| `lib/parser.mjs` | 章节、编号、表格、DSL 语句的解析与校验；条件步骤（`parseConditions`）与条件分支（`parseBranch`/`validateBranches`） |
+| `lib/dsl.mjs` | 表达式求值（作用域含 `response`/`request`/`param`/`steps`）、`{变量}` 替换、`param` 读写 |
+| `lib/runner.mjs` | 合并公共参数、执行前置条件与测试步骤、条件分支判定（`evaluateBranch`）与跳过、发请求、统计断言、`--check` 的断言写法告警 |
+| `lib/report.mjs` | 渲染 HTML（含条件步骤/分支/跳过）、写入 `response/`、时间戳与重名后缀、生成内嵌结构化数据 |
 | `lib/inspect.mjs` | `report` 子命令：定位报告、解析内嵌数据、格式化输出；旧报告退回 meta 摘要 |
 | `lib/scaffold.mjs` | `new` / `new-doc` 子命令：从模板生成流程与接口文档；`new` 支持 `defaultDir`（autoTestPath）与 `--name` |
 | `lib/config.mjs` | 项目配置：查找 `.zapi/config.json`、读取 `apiPath`/`autoTestPath`、`setConfigValue` 写入、校验 `apiPath`、解析文档引用路径 |
@@ -163,12 +194,12 @@ node --test scripts/test/regression.test.mjs
 
 ## 报告里的步骤折叠
 
-- `lib/report.mjs` 的 `renderStep` 输出 `<details class="step step--passed|failed" id="step-N">`，标题行是 `<summary class="step-header">`；失败步骤带 `open` 默认展开，通过步骤默认收起。
+- `lib/report.mjs` 的 `renderStep` 输出 `<details class="step step--passed|failed|skipped" id="step-N">`，标题行是 `<summary class="step-header">`；失败步骤带 `open` 默认展开，通过步骤默认收起，跳过步骤只显示原因、不渲染请求/响应。
 - `templates/response.html` 提供「全部展开 / 全部收起」按钮、折叠箭头样式与打印前自动展开；改步骤结构时两处要同步，`<details>` 与 `<summary>` 必须成对，`{{STEPS}}` 占位符契约不变。
 
 ## 报告内嵌数据与 report
 
-- 每份报告末尾内嵌 `<script type="application/json" id="zapi-data">`，内容是 `buildReportData` 生成的 JSON：流程、文件、生成时间、状态、汇总（含断言数）与每个步骤的请求/响应/断言/前后置操作结果。
+- 每份报告末尾内嵌 `<script type="application/json" id="zapi-data">`，内容是 `buildReportData` 生成的 JSON：流程、文件、生成时间、状态、汇总（含断言数与跳过数）与每个步骤的请求/响应/断言/前后置操作结果；条件相关字段为 `kind`（`interface`/`condition`）、`branch`（`[{number,expected}]`）、`conditions`（`[{number,expr,message,source,passed,valueText,error}]`）、`conditionResult`（`true`/`false`/`null`）、`skippedReason`。
 - 序列化时把 `<` 转成 `\u003c`，并转义 U+2028/U+2029，避免响应体里的 `</script>` 提前闭合标签。
 - `report` 子命令用 `lib/inspect.mjs` 读取该数据；旧版本报告没有它时退回读 meta 标签，只给状态与汇总，并提示重新 `run`。
 - 改数据字段时同步 `lib/report.mjs` 的 `buildReportData` 与 `lib/inspect.mjs` 的 `formatReportText`；`{{DATA}}` 占位符契约不变。
@@ -184,5 +215,6 @@ node --test scripts/test/regression.test.mjs
 ## 扩展
 
 - 新增参数类型：在 `lib/parser.mjs` 的 `TYPE_ALIASES` 与 `lib/runner.mjs` 的 `coerce` 里同步添加。
-- 新增 DSL 能力：在 `lib/dsl.mjs` 的 `evaluate` 作用域里注入对象；解析侧在 `lib/parser.mjs` 的 `parseStatement` 校验语法。
+- 新增 DSL 能力：在 `lib/dsl.mjs` 的 `evaluate` 作用域里注入对象（当前为 `response`/`request`/`param`/`steps`）；解析侧在 `lib/parser.mjs` 的 `parseStatement` 校验语法，条件步骤走 `parseConditionStatement`。
+- 改条件步骤：`lib/parser.mjs` 的 `parseBranch`/`parseConditions`/`validateBranches`、`lib/runner.mjs` 的 `evaluateBranch`/`runConditionStep`/`makeSkippedResult`、`lib/report.mjs` 的 `renderConditions` 与 `buildReportData` 同步改。
 - 换 HTML 样式：只改 `templates/response.html`，不要改 `lib/report.mjs` 的占位符契约。

@@ -71,15 +71,182 @@ async function runFlow(absPath, ctx) {
 async function runSteps(steps, ctx, sectionLabel) {
   const results = [];
   const stepMap = new Map();
+  const conditions = new Map();
+  let lastResponse = null;
   for (const step of steps) {
-    const result = await runStep(step, { ...ctx, stepMap, sectionLabel });
+    const branch = evaluateBranch(step, conditions);
+    if (!branch.run) {
+      results.push(makeSkippedResult(step, sectionLabel, branch.reason, ctx));
+      continue;
+    }
+    const result =
+      step.kind === "condition"
+        ? await runConditionStep(step, { ...ctx, stepMap, sectionLabel, lastResponse })
+        : await runInterfaceStep(step, { ...ctx, stepMap, sectionLabel });
     results.push(result);
-    stepMap.set(step.number, { request: result.request, response: result.response });
+    if (step.kind === "condition") {
+      if (result.status === "passed") conditions.set(step.number, result.conditionResult);
+      continue;
+    }
+    if (result.status !== "skipped") {
+      stepMap.set(step.number, {
+        request: result.request,
+        response: result.response,
+        status: result.status,
+        assertions: result.assertions,
+      });
+      if (result.response) lastResponse = result.response;
+    }
   }
   return results;
 }
 
-async function runStep(step, ctx) {
+/** 判断步骤的「所属条件分支」是否满足；没有声明分支时总是执行。 */
+function evaluateBranch(step, conditions) {
+  if (!step.branch || step.branch.length === 0) return { run: true };
+  for (const ref of step.branch) {
+    const actual = conditions.get(ref.number);
+    if (actual === undefined) {
+      return {
+        run: false,
+        reason: `条件步骤 ${ref.number} 未执行（被跳过或执行失败），无法判断分支`,
+      };
+    }
+    if (actual !== ref.expected) {
+      return {
+        run: false,
+        reason: `条件步骤 ${ref.number} 结果为 ${actual}，本步骤要求 ${ref.expected}`,
+      };
+    }
+  }
+  return { run: true };
+}
+
+function makeSkippedResult(step, sectionLabel, reason, ctx) {
+  const declaredMethod = step.kind === "interface" ? step.url.method : null;
+  const inferredMethod =
+    step.kind === "interface" ? declaredMethod || (step.body.length > 0 ? "POST" : "GET") : null;
+  let url = step.kind === "interface" ? step.url.raw : null;
+  if (step.kind === "interface") {
+    try {
+      const scope = { param: ctx.params, steps: ctx.stepMap, pathParams: {} };
+      const pathValues = {};
+      for (const row of step.pathParams) {
+        pathValues[row.name] = resolveRow(row, scope, "path 参数");
+      }
+      scope.pathParams = pathValues;
+      url = resolveTemplate(step.url.raw, scope);
+    } catch {
+      url = step.url.raw;
+    }
+  }
+  return {
+    section: sectionLabel,
+    number: step.number,
+    name: step.name,
+    kind: step.kind,
+    doc: step.doc || null,
+    overrides: step.overridesInfo || null,
+    method: inferredMethod,
+    methodInferred: step.kind === "interface" ? !declaredMethod : false,
+    url,
+    branch: step.branch || [],
+    conditions: [],
+    conditionResult: null,
+    request: null,
+    response: null,
+    assertions: [],
+    preOps: [],
+    postOps: [],
+    error: null,
+    skippedReason: reason,
+    status: "skipped",
+    durationMs: 0,
+  };
+}
+
+/** 条件步骤：不发请求，只对前面的步骤结果求值；全部为真 → true，任一为假 → false。 */
+async function runConditionStep(step, ctx) {
+  const startedAt = Date.now();
+  const result = {
+    section: ctx.sectionLabel,
+    number: step.number,
+    name: step.name,
+    kind: "condition",
+    doc: null,
+    overrides: null,
+    method: null,
+    methodInferred: false,
+    url: null,
+    branch: step.branch || [],
+    conditions: [],
+    conditionResult: null,
+    request: null,
+    response: null,
+    assertions: [],
+    preOps: [],
+    postOps: [],
+    error: null,
+    skippedReason: null,
+    status: "failed",
+    durationMs: 0,
+  };
+  try {
+    const scope = {
+      param: ctx.params,
+      steps: Object.fromEntries(ctx.stepMap),
+      response: ctx.lastResponse ?? null,
+      request: null,
+    };
+    let allPassed = true;
+    let firstError = null;
+    for (const item of step.conditions) {
+      const base = {
+        number: item.number,
+        expr: item.statement.expr,
+        message: item.statement.message || "",
+        source: item.statement.source,
+      };
+      try {
+        const value = evaluate(item.statement.expr, scope);
+        const passed = Boolean(value);
+        if (!passed) allPassed = false;
+        result.conditions.push({ ...base, passed, valueText: previewValue(value), error: null });
+      } catch (err) {
+        allPassed = false;
+        const message = err && err.message ? err.message : String(err);
+        if (!firstError) firstError = `条件「${item.statement.expr}」求值失败：${message}`;
+        result.conditions.push({ ...base, passed: false, valueText: null, error: message });
+      }
+    }
+    if (firstError) throw new StepError(firstError);
+    result.conditionResult = allPassed;
+    result.status = "passed";
+  } catch (err) {
+    result.error = err instanceof TestFileError ? err.format() : err && err.message ? err.message : String(err);
+    result.status = "failed";
+  }
+  result.durationMs = Date.now() - startedAt;
+  return result;
+}
+
+/** 条件结果里展示的实际值：只保留可读的短文本，避免把大对象写进报告。 */
+function previewValue(value) {
+  if (value === undefined) return "undefined";
+  if (value === null) return "null";
+  if (typeof value === "string") return value.length > 200 ? `${value.slice(0, 200)}…` : value;
+  if (typeof value === "number" || typeof value === "boolean" || typeof value === "bigint") {
+    return String(value);
+  }
+  try {
+    const text = JSON.stringify(value);
+    return text.length > 200 ? `${text.slice(0, 200)}…` : text;
+  } catch {
+    return String(value);
+  }
+}
+
+async function runInterfaceStep(step, ctx) {
   const startedAt = Date.now();
   const declaredMethod = step.url.method;
   const inferredMethod = declaredMethod || (step.body.length > 0 ? "POST" : "GET");
@@ -87,17 +254,22 @@ async function runStep(step, ctx) {
     section: ctx.sectionLabel,
     number: step.number,
     name: step.name,
+    kind: "interface",
     doc: step.doc || null,
     overrides: step.overridesInfo || null,
     method: inferredMethod,
     methodInferred: !declaredMethod,
     url: step.url.raw,
+    branch: step.branch || [],
+    conditions: [],
+    conditionResult: null,
     request: null,
     response: null,
     assertions: [],
     preOps: [],
     postOps: [],
     error: null,
+    skippedReason: null,
     status: "failed",
     durationMs: 0,
   };
@@ -654,6 +826,7 @@ export function summarize(steps) {
   const total = steps.length;
   const passed = steps.filter((step) => step.status === "passed").length;
   const failed = steps.filter((step) => step.status === "failed").length;
+  const skipped = steps.filter((step) => step.status === "skipped").length;
   const durationMs = steps.reduce((sum, step) => sum + (step.durationMs || 0), 0);
   const assertions = { total: 0, passed: 0, failed: 0 };
   for (const step of steps) {
@@ -663,7 +836,7 @@ export function summarize(steps) {
       else assertions.failed += 1;
     }
   }
-  return { total, passed, failed, durationMs, assertions };
+  return { total, passed, failed, skipped, durationMs, assertions };
 }
 
 /** 静态检查里能提前发现的断言写法问题；只提示，不阻断运行。 */
@@ -677,18 +850,24 @@ const LINT_RULES = [
 
 function lintSteps(steps, absPath, ctx) {
   for (const step of steps) {
-    for (const item of step.assertions || []) {
-      const expr = (item.statement && item.statement.expr) || item.text || "";
-      for (const rule of LINT_RULES) {
-        if (!rule.pattern.test(expr)) continue;
-        const file = item.origin === "doc" && step.docRef ? step.docRef.file : absPath;
-        addWarning(ctx, {
-          file,
-          line: item.line,
-          step: `${step.number}. ${step.name}`,
-          expr,
-          message: rule.message(expr),
-        });
+    const groups = [
+      ["断言", step.assertions || []],
+      ["条件", step.conditions || []],
+    ];
+    for (const [label, items] of groups) {
+      for (const item of items) {
+        const expr = (item.statement && item.statement.expr) || item.text || "";
+        for (const rule of LINT_RULES) {
+          if (!rule.pattern.test(expr)) continue;
+          const file = item.origin === "doc" && step.docRef ? step.docRef.file : absPath;
+          addWarning(ctx, {
+            file,
+            line: item.line,
+            step: `${step.number}. ${step.name}`,
+            expr,
+            message: rule.message(expr).replace(/^断言/, label),
+          });
+        }
       }
     }
   }

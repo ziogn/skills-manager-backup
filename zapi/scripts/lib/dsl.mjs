@@ -1,5 +1,6 @@
 /**
- * 断言 DSL：按 JS 语法求值，作用域只有 response / request / param。
+ * 断言 DSL：按 JS 语法求值，作用域只有 response / request / param / steps。
+ * steps 以步骤序号为键，值为 { request, response, status, assertions }，供条件步骤引用前面的步骤。
  */
 
 export class DslError extends Error {
@@ -24,10 +25,16 @@ export function evaluate(expr, scope = {}) {
     let fn = compiled.get(expr);
     if (!fn) {
       // eslint-disable-next-line no-new-func
-      fn = new Function("response", "request", "param", `"use strict"; return (${expr});`);
+      fn = new Function(
+        "response",
+        "request",
+        "param",
+        "steps",
+        `"use strict"; return (${expr});`,
+      );
       compiled.set(expr, fn);
     }
-    return fn(scope.response ?? null, scope.request ?? null, scope.param ?? {});
+    return fn(scope.response ?? null, scope.request ?? null, scope.param ?? {}, scope.steps ?? {});
   } catch (err) {
     throw new DslError(`表达式执行失败：${expr}（${err && err.message ? err.message : String(err)}）`);
   }

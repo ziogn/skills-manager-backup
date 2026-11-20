@@ -24,6 +24,7 @@ export class TestFileError extends Error {
 export const SECTION_NAMES = ["公共参数声明", "前置条件", "测试流程"];
 
 export const STEP_SECTION_NAMES = [
+  "所属条件分支",
   "url",
   "请求头参数",
   "path 参数",
@@ -34,6 +35,9 @@ export const STEP_SECTION_NAMES = [
   "前置操作",
   "后置操作",
 ];
+
+/** 条件步骤只允许这两个四级标题；「条件」段写判断用的 DSL。 */
+export const CONDITION_STEP_SECTION_NAMES = ["所属条件分支", "条件"];
 
 export const API_DOC_SECTION_NAMES = [
   "url",
@@ -64,6 +68,8 @@ export const DOC_OVERRIDE_SECTION_NAMES = [
 export const PARAM_TABLE_HEADER = ["参数名", "参数类型", "是否必填", "参数描述", "参数示例"];
 
 const STEP_SECTION_ALIASES = new Map([
+  ["所属条件分支", "所属条件分支"],
+  ["条件", "条件"],
   ["url", "url"],
   ["请求头参数", "请求头参数"],
   ["path参数", "path 参数"],
@@ -202,12 +208,13 @@ export function parseTestFile(text, filePath, options = {}) {
   for (const child of preNode.children) {
     if (child.level !== 3) {
       throw new TestFileError(
-        `「前置条件」下只能出现三级标题（接口步骤），实际出现 ${child.level} 级标题「${child.text}」`,
+        `「前置条件」下只能出现三级标题（接口步骤或条件步骤），实际出现 ${child.level} 级标题「${child.text}」`,
         { file, line: child.line },
       );
     }
     preSteps.push(parseStep(child, preSteps.length + 1, lines, file, "前置条件"));
   }
+  validateBranches(preSteps, "前置条件", file);
   const preFileRefs = [];
   const covered = new Set();
   for (const step of preSteps) {
@@ -229,14 +236,18 @@ export function parseTestFile(text, filePath, options = {}) {
   for (const child of flowNode.children) {
     if (child.level !== 3) {
       throw new TestFileError(
-        `「测试流程」下只能出现三级标题（接口步骤），实际出现 ${child.level} 级标题「${child.text}」`,
+        `「测试流程」下只能出现三级标题（接口步骤或条件步骤），实际出现 ${child.level} 级标题「${child.text}」`,
         { file, line: child.line },
       );
     }
     steps.push(parseStep(child, steps.length + 1, lines, file, "测试流程"));
   }
+  validateBranches(steps, "测试流程", file);
   if (steps.length === 0) {
-    throw new TestFileError("「测试流程」下至少需要一个三级标题（接口步骤）", { file, line: flowNode.line });
+    throw new TestFileError("「测试流程」下至少需要一个三级标题（接口步骤或条件步骤）", {
+      file,
+      line: flowNode.line,
+    });
   }
 
   return {
@@ -426,52 +437,121 @@ function parseStep(node, expectedNumber, lines, file, sectionLabel) {
   const docRef = docRefs[0] || null;
 
   const sections = new Map();
-  let lastIndex = -1;
+  const sectionNodes = [];
   for (const child of node.children) {
     if (child.level !== 4) {
       throw new TestFileError(
-        `接口步骤「${node.text}」下只能出现四级标题，实际出现 ${child.level} 级标题「${child.text}」`,
+        `步骤「${node.text}」下只能出现四级标题，实际出现 ${child.level} 级标题「${child.text}」`,
         { file, line: child.line },
       );
     }
     const canonical = STEP_SECTION_ALIASES.get(normalizeHeading(child.text));
     if (!canonical) {
       throw new TestFileError(
-        `未知的四级标题「${child.text}」，可用：${STEP_SECTION_NAMES.join("、")}`,
-        { file, line: child.line },
-      );
-    }
-    if (
-      docRef &&
-      !DOC_OVERLAY_SECTION_NAMES.includes(canonical) &&
-      !DOC_OVERRIDE_SECTION_NAMES.includes(canonical)
-    ) {
-      throw new TestFileError(
-        "引用接口文档的步骤不能再声明「url」：url 只能来自文档；其余参数段可按参数名覆盖，断言/前置操作/后置操作可叠加",
+        `未知的四级标题「${child.text}」，可用：${STEP_SECTION_NAMES.join("、")}、条件`,
         { file, line: child.line },
       );
     }
     if (sections.has(canonical)) {
       throw new TestFileError(`四级标题「${canonical}」重复出现`, { file, line: child.line });
     }
-    const index = STEP_SECTION_NAMES.indexOf(canonical);
-    if (index < lastIndex) {
-      throw new TestFileError(
-        `四级标题顺序错误：「${canonical}」应出现在「${STEP_SECTION_NAMES[lastIndex]}」之后`,
-        { file, line: child.line },
-      );
-    }
-    lastIndex = index;
     sections.set(canonical, child);
+    sectionNodes.push({ canonical, node: child });
   }
 
-  if (!docRef) {
-    if (!sections.has("url")) {
-      throw new TestFileError(`接口步骤「${node.text}」缺少「#### url」`, { file, line: node.line });
+  const kind = sections.has("条件") ? "condition" : "interface";
+  if (kind === "condition") {
+    if (docRef) {
+      throw new TestFileError("条件步骤不能引用接口文档：条件步骤只做判断，不发请求", {
+        file,
+        line: docRef.line,
+      });
     }
-    if (!sections.has("断言")) {
-      throw new TestFileError(`接口步骤「${node.text}」缺少「#### 断言」`, { file, line: node.line });
+    for (const { canonical, node: child } of sectionNodes) {
+      if (!CONDITION_STEP_SECTION_NAMES.includes(canonical)) {
+        throw new TestFileError(
+          `条件步骤只能写「所属条件分支」「条件」，不能写「${canonical}」`,
+          { file, line: child.line },
+        );
+      }
     }
+    let lastIndex = -1;
+    for (const { canonical, node: child } of sectionNodes) {
+      const index = CONDITION_STEP_SECTION_NAMES.indexOf(canonical);
+      if (index < lastIndex) {
+        throw new TestFileError(
+          `四级标题顺序错误：「${canonical}」应出现在「${CONDITION_STEP_SECTION_NAMES[lastIndex]}」之后`,
+          { file, line: child.line },
+        );
+      }
+      lastIndex = index;
+    }
+  } else {
+    for (const { canonical, node: child } of sectionNodes) {
+      if (canonical === "条件") {
+        throw new TestFileError("接口步骤不能写「条件」；条件步骤请只写「所属条件分支」「条件」", {
+          file,
+          line: child.line,
+        });
+      }
+      if (
+        docRef &&
+        canonical !== "所属条件分支" &&
+        !DOC_OVERLAY_SECTION_NAMES.includes(canonical) &&
+        !DOC_OVERRIDE_SECTION_NAMES.includes(canonical)
+      ) {
+        throw new TestFileError(
+          "引用接口文档的步骤不能再声明「url」：url 只能来自文档；其余参数段可按参数名覆盖，断言/前置操作/后置操作可叠加",
+          { file, line: child.line },
+        );
+      }
+    }
+    let lastIndex = -1;
+    for (const { canonical, node: child } of sectionNodes) {
+      const index = STEP_SECTION_NAMES.indexOf(canonical);
+      if (index < lastIndex) {
+        throw new TestFileError(
+          `四级标题顺序错误：「${canonical}」应出现在「${STEP_SECTION_NAMES[lastIndex]}」之后`,
+          { file, line: child.line },
+        );
+      }
+      lastIndex = index;
+    }
+    if (!docRef) {
+      if (!sections.has("url")) {
+        throw new TestFileError(`接口步骤「${node.text}」缺少「#### url」`, { file, line: node.line });
+      }
+      if (!sections.has("断言")) {
+        throw new TestFileError(`接口步骤「${node.text}」缺少「#### 断言」`, { file, line: node.line });
+      }
+    }
+  }
+
+  const branch = sections.has("所属条件分支")
+    ? parseBranch(sections.get("所属条件分支"), lines, file)
+    : [];
+
+  if (kind === "condition") {
+    return {
+      kind,
+      number,
+      name,
+      line: node.line,
+      endLine: node.endLine,
+      docRef: null,
+      branch,
+      conditions: parseConditions(sections.get("条件"), lines, file),
+      url: null,
+      headers: [],
+      pathParams: [],
+      query: [],
+      form: [],
+      body: [],
+      overrides: null,
+      assertions: [],
+      preOps: [],
+      postOps: [],
+    };
   }
 
   // 引用文档的步骤：参数段按参数名覆盖文档里的同名行，行内 file 指向流程文件。
@@ -492,11 +572,14 @@ function parseStep(node, expectedNumber, lines, file, sectionLabel) {
   }
 
   return {
+    kind,
     number,
     name,
     line: node.line,
     endLine: node.endLine,
     docRef,
+    branch,
+    conditions: [],
     url: docRef ? null : parseUrl(sections.get("url"), lines, file),
     headers: docRef ? [] : parseParamTable(sections.get("请求头参数"), lines, file, "请求头参数"),
     pathParams: docRef ? [] : parseParamTable(sections.get("path 参数"), lines, file, "path 参数"),
@@ -508,6 +591,117 @@ function parseStep(node, expectedNumber, lines, file, sectionLabel) {
     preOps: sections.has("前置操作") ? parseOps(sections.get("前置操作"), lines, file, "前置操作") : [],
     postOps: sections.has("后置操作") ? parseOps(sections.get("后置操作"), lines, file, "后置操作") : [],
   };
+}
+
+/**
+ * 解析「所属条件分支」：每行「条件步骤序号:true/false」，多行表示同时满足（AND）。
+ * 写「无」或「-」表示不限制。
+ */
+function parseBranch(node, lines, file) {
+  const refs = [];
+  const seen = new Set();
+  for (const { text, line } of contentLines(node, lines)) {
+    const trimmed = text.trim();
+    if (!trimmed || trimmed === "无" || trimmed === "-") continue;
+    const match = /^(?:[-*]\s*)?(\d+)\s*[:：]\s*(true|false|是|否|真|假)$/i.exec(trimmed);
+    if (!match) {
+      throw new TestFileError(
+        `「所属条件分支」每行必须是「条件步骤序号:true」或「条件步骤序号:false」，实际是「${trimmed}」`,
+        { file, line },
+      );
+    }
+    const number = Number(match[1]);
+    if (seen.has(number)) {
+      throw new TestFileError(`「所属条件分支」重复引用条件步骤 ${number}`, { file, line });
+    }
+    seen.add(number);
+    const value = match[2].toLowerCase();
+    refs.push({ number, expected: value === "true" || value === "是" || value === "真", line });
+  }
+  return refs;
+}
+
+/**
+ * 解析「条件」段：有序列表，每行是布尔表达式，或 assert 表达式, 消息。
+ * 全部为真 → 条件成立；任一为假 → 条件不成立；求值报错 → 步骤失败。
+ */
+function parseConditions(node, lines, file) {
+  const items = [];
+  let current = null;
+  for (const { text, line } of contentLines(node, lines)) {
+    const trimmed = text.trim();
+    if (!trimmed) continue;
+    const match = /^(\d+)\.\s+(.*)$/.exec(trimmed);
+    if (match) {
+      if (current) items.push(current);
+      current = { number: Number(match[1]), text: stripBackticks(match[2].trim()), line };
+      continue;
+    }
+    if (current && /^\s+/.test(text)) {
+      current.text += ` ${stripBackticks(trimmed)}`;
+      continue;
+    }
+    throw new TestFileError(
+      `「条件」必须是有序列表，每行形如「1. 表达式」或「1. assert 表达式, 消息」，实际是「${trimmed}」`,
+      { file, line },
+    );
+  }
+  if (current) items.push(current);
+  if (items.length === 0) {
+    throw new TestFileError("「条件」至少需要一条条件", { file, line: node.line });
+  }
+  items.forEach((item, index) => {
+    if (item.number !== index + 1) {
+      throw new TestFileError(
+        `条件序号必须从 1 连续递增：第 ${index + 1} 条应为「${index + 1}. ...」`,
+        { file, line: item.line },
+      );
+    }
+    item.statement = parseConditionStatement(item.text, { file, line: item.line });
+  });
+  return items;
+}
+
+function parseConditionStatement(text, { file, line }) {
+  const trimmed = String(text).trim();
+  if (/^assert\b/.test(trimmed)) {
+    const statement = parseStatement(trimmed, { file, line });
+    return { kind: "assert", expr: statement.expr, message: statement.message, source: trimmed };
+  }
+  const arrow = findTopLevel(trimmed, (source, index) => source.startsWith("=>", index));
+  if (arrow >= 0) {
+    throw new TestFileError("「条件」只做判断，不能使用 => 赋值", { file, line });
+  }
+  compileExpression(trimmed, { file, line });
+  return { kind: "expr", expr: trimmed, message: "", source: trimmed };
+}
+
+/** 校验「所属条件分支」只引用本章节内序号更小的条件步骤。 */
+function validateBranches(steps, sectionLabel, file) {
+  const byNumber = new Map(steps.map((step) => [step.number, step]));
+  for (const step of steps) {
+    for (const ref of step.branch || []) {
+      if (ref.number >= step.number) {
+        throw new TestFileError(
+          `「${sectionLabel}」第 ${step.number} 步的「所属条件分支」只能引用前面的条件步骤，不能引用第 ${ref.number} 步`,
+          { file, line: ref.line },
+        );
+      }
+      const target = byNumber.get(ref.number);
+      if (!target) {
+        throw new TestFileError(
+          `「${sectionLabel}」第 ${step.number} 步的「所属条件分支」引用了不存在的第 ${ref.number} 步`,
+          { file, line: ref.line },
+        );
+      }
+      if (target.kind !== "condition") {
+        throw new TestFileError(
+          `「${sectionLabel}」第 ${step.number} 步的「所属条件分支」只能引用条件步骤，第 ${ref.number} 步是接口步骤`,
+          { file, line: ref.line },
+        );
+      }
+    }
+  }
 }
 
 function parseUrl(node, lines, file) {
@@ -732,7 +926,7 @@ export function parseStatement(text, { file = null, line = null } = {}) {
 function compileExpression(expr, { file, line }) {
   try {
     // eslint-disable-next-line no-new-func
-    new Function("response", "request", "param", `"use strict"; return (${expr});`);
+    new Function("response", "request", "param", "steps", `"use strict"; return (${expr});`);
   } catch (err) {
     throw new TestFileError(`表达式语法错误：${expr}（${err.message}）`, { file, line });
   }

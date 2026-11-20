@@ -32,6 +32,8 @@ export async function renderReport({ flow, steps, summary, generatedAt = new Dat
     STATUS_LABEL: status === "passed" ? "全部通过" : "存在失败",
     SUMMARY_TEXT: esc(
       `${summary.passed}/${summary.total} 通过${summary.failed > 0 ? `，${summary.failed} 失败` : ""}${
+        summary.skipped > 0 ? `，${summary.skipped} 跳过` : ""
+      }${
         summary.assertions && summary.assertions.total > 0
           ? `，断言 ${summary.assertions.passed}/${summary.assertions.total} 通过`
           : ""
@@ -61,11 +63,28 @@ export function buildReportData({ flow, steps, summary, generatedAt = new Date()
       section: step.section,
       number: step.number,
       name: step.name,
+      kind: step.kind || "interface",
       doc: step.doc || null,
       overrides: step.overrides || null,
       method: step.method,
       methodInferred: Boolean(step.methodInferred),
       url: step.url,
+      branch: (step.branch || []).map((ref) => ({
+        number: ref.number,
+        expected: Boolean(ref.expected),
+      })),
+      conditions: (step.conditions || []).map((item) => ({
+        number: item.number,
+        expr: item.expr,
+        message: item.message || "",
+        source: item.source || item.expr,
+        passed: Boolean(item.passed),
+        valueText: item.valueText ?? null,
+        error: item.error || null,
+      })),
+      conditionResult:
+        step.conditionResult === true ? true : step.conditionResult === false ? false : null,
+      skippedReason: step.skippedReason || null,
       durationMs: step.durationMs,
       status: step.status,
       error: step.error || null,
@@ -150,8 +169,9 @@ function renderSummary(summary) {
     { label: "总步骤", value: summary.total, tone: "" },
     { label: "通过", value: summary.passed, tone: "pass" },
     { label: "失败", value: summary.failed, tone: summary.failed > 0 ? "fail" : "" },
-    { label: "耗时", value: `${summary.durationMs} ms`, tone: "" },
   ];
+  if (summary.skipped > 0) items.push({ label: "跳过", value: summary.skipped, tone: "skip" });
+  items.push({ label: "耗时", value: `${summary.durationMs} ms`, tone: "" });
   return `<section class="stats">${items
     .map(
       (item) =>
@@ -163,9 +183,8 @@ function renderSummary(summary) {
 }
 
 function renderStep(step, index) {
-  const status = step.status === "passed" ? "passed" : "failed";
-  const statusLabel = step.status === "passed" ? "通过" : "失败";
-  const method = (step.method || "GET").toUpperCase();
+  const status = step.status === "passed" ? "passed" : step.status === "skipped" ? "skipped" : "failed";
+  const statusLabel = status === "passed" ? "通过" : status === "skipped" ? "跳过" : "失败";
   const parts = [];
   parts.push(
     `<details class="step step--${status}" id="step-${index + 1}"${status === "failed" ? " open" : ""}>`,
@@ -175,6 +194,18 @@ function renderStep(step, index) {
   parts.push(
     `<h2><span class="step-no">${esc(step.section)} ${step.number}.</span> ${esc(step.name)}</h2>`,
   );
+  if (step.kind === "condition") {
+    parts.push('<span class="kind-ref">条件步骤</span>');
+    if (step.conditionResult === true) {
+      parts.push('<span class="condition-ref condition-ref--true">条件成立</span>');
+    } else if (step.conditionResult === false) {
+      parts.push('<span class="condition-ref condition-ref--false">条件不成立</span>');
+    }
+  }
+  if (step.branch && step.branch.length > 0) {
+    const text = step.branch.map((ref) => `${ref.number}:${ref.expected}`).join(" 且 ");
+    parts.push(`<span class="branch-ref" title="所属条件分支">分支 ${esc(text)}</span>`);
+  }
   if (step.doc) {
     parts.push(
       `<span class="doc-ref" title="${esc(step.doc.path)}">文档：${esc(step.doc.title)}</span>`,
@@ -186,24 +217,58 @@ function renderStep(step, index) {
       `<span class="override-ref" title="覆盖参数：${esc(names.join("、"))}">覆盖 ${step.overrides.total} 项</span>`,
     );
   }
-  parts.push(`<span class="method method--${method.toLowerCase()}">${esc(method)}</span>`);
-  if (step.methodInferred) {
-    parts.push('<span class="inferred" title="url 段首未声明方法，按是否有请求体推断">推断</span>');
+  if (step.kind !== "condition") {
+    const method = (step.method || "GET").toUpperCase();
+    parts.push(`<span class="method method--${method.toLowerCase()}">${esc(method)}</span>`);
+    if (step.methodInferred) {
+      parts.push('<span class="inferred" title="url 段首未声明方法，按是否有请求体推断">推断</span>');
+    }
+    parts.push(`<code class="step-url">${esc(step.url)}</code>`);
   }
-  parts.push(`<code class="step-url">${esc(step.url)}</code>`);
   parts.push(`<span class="step-duration">${esc(step.durationMs)} ms</span>`);
   parts.push("</summary>");
   parts.push('<div class="step-body">');
-  parts.push(renderRequest(step.request, step.overrides));
-  parts.push(renderResponse(step.response));
-  parts.push(renderAssertions(step.assertions));
-  parts.push(renderOps("前置操作", step.preOps));
-  parts.push(renderOps("后置操作", step.postOps));
+  if (status === "skipped") {
+    parts.push(
+      `<div class="alert alert--skip"><strong>已跳过</strong><p>${esc(
+        step.skippedReason || "所属条件分支不满足",
+      )}</p></div>`,
+    );
+  } else if (step.kind === "condition") {
+    parts.push(renderConditions(step.conditions, step.conditionResult));
+  } else {
+    parts.push(renderRequest(step.request, step.overrides));
+    parts.push(renderResponse(step.response));
+    parts.push(renderAssertions(step.assertions));
+    parts.push(renderOps("前置操作", step.preOps));
+    parts.push(renderOps("后置操作", step.postOps));
+  }
   if (step.error) {
     parts.push(`<div class="alert alert--fail"><strong>步骤错误</strong><p>${esc(step.error)}</p></div>`);
   }
   parts.push("</div></details>");
   return parts.join("\n");
+}
+
+function renderConditions(conditions, result) {
+  const items = (conditions || [])
+    .map((item) => {
+      const detail = item.error
+        ? item.error
+        : item.message
+          ? item.message
+          : `实际值：${item.valueText}`;
+      return `<li class="check ${item.passed ? "check--pass" : "check--fail"}">
+    <span class="check-icon">${item.passed ? "✓" : "✗"}</span>
+    <div class="check-body"><code class="check-expr">${esc(item.expr)}</code><p class="check-msg">${esc(
+      detail,
+    )}</p></div>
+  </li>`;
+    })
+    .join("");
+  const resultText = result === true ? "true" : result === false ? "false" : "未得出";
+  const resultClass = result === true ? "true" : result === false ? "false" : "unknown";
+  return `<section class="block"><h3>条件</h3><ul class="checks">${items}</ul><p class="condition-result">条件结果：<strong class="condition-result--${resultClass}">${resultText}</strong></p></section>`;
 }
 
 function renderRequest(request, overrides) {

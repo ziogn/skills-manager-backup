@@ -94,25 +94,43 @@ export function formatReportText(report, { body = false, full = false, assertion
   }
   const summary = report.summary || {};
   const statusLabel = report.status === "passed" ? "全部通过" : "存在失败";
+  const statusSuffix = summary.skipped > 0 ? "" : `（${statusLabel}）`;
   lines.push(`流程：${report.flow}`);
   lines.push(`生成：${report.generatedAt}`);
   lines.push(
     `结果：${summary.passed ?? 0}/${summary.total ?? 0} 通过${
       summary.failed > 0 ? `，${summary.failed} 失败` : ""
-    }（${statusLabel}）`,
+    }${summary.skipped > 0 ? `，${summary.skipped} 跳过` : ""}${statusSuffix}`,
   );
   lines.push(`耗时：${summary.durationMs ?? 0} ms`);
   const totals = countAssertions(report.steps || []);
   if (totals.total > 0) lines.push(`断言：${totals.passed}/${totals.total} 通过`);
   lines.push("");
   for (const step of report.steps || []) {
-    const mark = step.status === "passed" ? "✓" : "✗";
+    const mark = step.status === "passed" ? "✓" : step.status === "skipped" ? "-" : "✗";
     const counts = countAssertions([step]);
     const countText = counts.total > 0 ? `  断言 ${counts.passed}/${counts.total}` : "";
+    const target =
+      step.kind === "condition"
+        ? `条件 ${
+            step.conditionResult === true
+              ? "true"
+              : step.conditionResult === false
+                ? "false"
+                : "未得出"
+          }`
+        : `${step.method} ${step.url}`;
     lines.push(
-      `${mark} [${step.section}] ${step.number}. ${step.name}  ${step.method} ${step.url}  ${step.durationMs} ms${countText}`,
+      `${mark} [${step.section}] ${step.number}. ${step.name}  ${target}  ${step.durationMs} ms${countText}`,
     );
+    if (step.skippedReason) lines.push(`    跳过原因：${step.skippedReason}`);
     if (step.error) lines.push(`    步骤错误：${step.error}`);
+    for (const item of step.conditions || []) {
+      if (!assertions && item.passed) continue;
+      const detail =
+        item.error || item.message || (item.valueText != null ? `实际值：${item.valueText}` : "");
+      lines.push(`    条件 ${item.passed ? "✓" : "✗"}：${item.expr}${detail ? ` — ${detail}` : ""}`);
+    }
     for (const item of step.assertions || []) {
       if (!assertions && item.passed) continue;
       const detail = item.passed ? item.message : item.error || item.message;

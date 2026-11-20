@@ -1,6 +1,6 @@
 ---
 name: zapi
-description: 把 Markdown 写的接口测试流程解析并执行成可归档的 HTML 响应报告：支持接口集合（一份文档一个接口，流程引用并叠加断言）、set 读写 apiPath/autoTestPath 配置、new 按 autoTestPath 落盘、run --check 静态校验、run 真实发请求、results 查看/清理历史报告、report 直接读报告断言明细；当用户要求「按 Markdown 跑接口测试」「生成接口响应报告」「回归接口流程」「沉淀接口文档」时使用。
+description: 把 Markdown 写的接口测试流程解析并执行成可归档的 HTML 响应报告：支持接口集合（一份文档一个接口，流程引用并叠加断言）、条件步骤（用 DSL 判断前序步骤结果，按 true/false 走不同分支，未命中的步骤跳过）、set 读写 apiPath/autoTestPath 配置、new 按 autoTestPath 落盘、run --check 静态校验、run 真实发请求、results 查看/清理历史报告、report 直接读报告断言明细；当用户要求「按 Markdown 跑接口测试」「生成接口响应报告」「回归接口流程」「沉淀接口文档」时使用。
 ---
 
 # zapi：Markdown 接口测试 → HTML 响应报告
@@ -14,6 +14,7 @@ description: 把 Markdown 写的接口测试流程解析并执行成可归档的
 - 需要把一次业务流程（登录 → 查询 → 下单）的响应留档成 HTML。
 - 用户要求把登录 token 等后置赋值写进 `param.json`，供下次运行或其他工具复用。
 - 用户要求把接口规格沉淀成可复用的接口文档，让多个测试流程引用同一份接口定义。
+- 用户要求按前一步的结果走不同分支（如开关开启才查详情），或要求某些步骤「不满足条件就跳过」。
 - 用户要求改 HTML 报告模板，让步骤可折叠、快速浏览定位。
 
 不适用：压测、并发编排、UI 测试、需要内置鉴权或重试策略的场景。
@@ -24,7 +25,7 @@ description: 把 Markdown 写的接口测试流程解析并执行成可归档的
 2. **先核对端点真实方法**：写断言前，用 `grep` 找路由定义（如 Spring 的 `@GetMapping`/`@PostMapping`）与 DTO 字段，再用 `curl` 对同一份 body 试真实方法，确认 HTTP 状态码与业务 `code`。规格写的方法/字段与实现冲突时，按真实端点落地，把偏差写进流程文件顶部 HTML 注释，并在交付说明里给出证据（状态码 + 业务 code + 代码位置）；不要为了迁就规格删掉请求体或改成 query。
 3. **只读模板与脚本说明**：编写阶段读 `templates/test-flow.md` 与 `scripts/README.md` 就够；DSL 可用对象与求值作用域以本文「断言 DSL」为准（含 `response.rawBody`），不要为了确认能力去通读 `scripts/lib/`。`parser.mjs`、`runner.mjs`、`dsl.mjs` 只在排查解析/断言报错或扩展能力时定点读。
 4. **写公共参数文件**：文件名可自定义（`param.json`、`params.json` 都行），放在流程 Markdown 同级目录，用 `> ./param.json` 引用。后置操作会写入的键（如 `token`）先放占位值，不要提交真实凭据。
-5. **手写流程 Markdown**：一级标题与文件名同名；三个二级标题固定；接口步骤的四级标题按 `url`、`请求头参数`、`path 参数`、`query 参数`、`param 参数`、`请求体参数`、`断言`、`前置操作`、`后置操作` 顺序。复用登录态时，`## 前置条件` 写 `> ./owner-login.md`，后续步骤用 `{cashierToken}` 引用前置流程写入的公共参数，不要内联重复登录步骤，也不要把 token 明文写进请求头。
+5. **手写流程 Markdown**：一级标题与文件名同名；三个二级标题固定；接口步骤的四级标题按 `url`、`请求头参数`、`path 参数`、`query 参数`、`param 参数`、`请求体参数`、`断言`、`前置操作`、`后置操作` 顺序。复用登录态时，`## 前置条件` 写 `> ./owner-login.md`，后续步骤用 `{cashierToken}` 引用前置流程写入的公共参数，不要内联重复登录步骤，也不要把 token 明文写进请求头。需要按前序结果分支时，写条件步骤（只含 `所属条件分支`、`条件` 两段），后续步骤用 `所属条件分支` 声明 `2:true` / `2:false`，见「条件步骤与条件分支」。
 6. **接口规格复用（接口集合）**：同一接口会在多个流程里出现时，先把它沉淀成接口文档——项目根目录 `.zapi/config.json` 用 `apiPath` 声明文档目录、用 `autoTestPath` 声明测试流程默认目录（`set` 子命令写入），`node scripts/zapi.mjs new-doc <名称> [接口描述]` 生成 11 段骨架，按 `templates/api-doc.md` 填完。流程步骤只写 `> user-detail.md` 引用，再按需叠加 `#### 断言`/`#### 前置操作`/`#### 后置操作`；参数段可按参数名覆盖文档里的同名行（见「接口集合」）。引用文档的步骤不能再写 `url`。接口变更只改文档一处。
 7. **静态校验**：`node scripts/zapi.mjs run <path> --check`，退出码 0 再发真实请求。注意 `--check` 只做解析与公共参数读取，不检查「GET 带请求体」这类运行期约束——它通过不代表能跑通。输出里的「提示：」是断言写法告警（如 `.size` 恒真），不阻断运行，但应改掉再跑。
 8. **只跑一次真实请求**：`node scripts/zapi.mjs run <path>`；需要把 `=> param.xxx` 落盘时加 `--persist-params`（默认不加，避免真实 token 落盘）。每次 run 都会新增一份 HTML，不要为了看结果重复跑。
@@ -57,6 +58,9 @@ node scripts/zapi.mjs report examples/user-flow.md
 
 # 5. 只保留最新一份报告
 node scripts/zapi.mjs results examples/user-flow.md --prune
+
+# 6. 条件步骤示例（true/false 分支、跳过）
+node scripts/zapi.mjs run examples/conditional-flow.md
 ```
 
 脚本零第三方依赖，Node.js ≥ 18.17（内置 fetch）。依赖声明见 `scripts/package.json`。
@@ -83,6 +87,7 @@ zapi/
     ├── login-flow.md
     ├── user-flow.md
     ├── api-flow.md            # 引用接口文档并叠加断言的示例流程
+    ├── conditional-flow.md    # 条件步骤与条件分支示例（true/false 分支、跳过）
     ├── apiCollects/           # 接口文档集合（config.json 的 apiPath 指向这里）
     │   ├── user-detail.md
     │   ├── order-create.md
@@ -111,6 +116,7 @@ zapi/
 - 三个二级标题必须齐全、顺序固定；缺章节、缺接口都会报错并给出行号。
 - 前置条件与测试流程下的三级标题必须带序号，从 1 连续递增：`### 1. 登录`。
 - 前置条件可以写 `无`；测试流程不能为空。
+- 测试流程里可以混排接口步骤与条件步骤；条件步骤只写 `所属条件分支`、`条件` 两段，不发请求。
 
 ### 接口步骤的九个四级标题
 
@@ -167,6 +173,36 @@ zapi/
 - 19 位 Long 经 `JSON.parse` 会舍入（`2118170102206758914` → `2118170102206759000`），不要用 `response.body...staffId` 比较或回传；用 `response.rawBody` 正则取原样数字，例如 `{1.response.rawBody.match(/"staffId":(2118170102206758914)/)[1]}`。
 - 正则量词 `{n}` 这类字母开头的花括号会被当成变量（如 `{n}` 报「未定义」）；纯数字量词 `{19}` 会原样保留，不会被替换。用 `\d+` 或写死数字。
 - 断言写完后用 `report <path>` 核对断言条数与通过数；`run --json` 的 `steps[].assertions` 与 `summary.assertions` 也带明细，不必打开 HTML。
+
+### 条件步骤与条件分支
+
+条件步骤不发请求，只对前面步骤的结果求值，用来决定后续步骤走哪条分支。它只写两个四级标题：`所属条件分支`（可选）与 `条件`（必填）。
+
+```markdown
+### 2. 判断 beta 开关是否开启
+
+#### 条件
+
+1. `steps[1].response.body.data.enabled == true`
+2. `assert param.token != null, '未登录'`
+
+### 3. 查询用户详情（beta 开启时）
+
+#### 所属条件分支
+2:true
+
+#### url
+GET {baseUrl}/api/users/{userId}
+```
+
+- `条件` 是有序列表，每行一条：`表达式` 或 `assert 表达式, 消息`；全部为真 → 条件成立（`true`），任一为假 → 条件不成立（`false`），条件步骤本身仍算通过。
+- 条件表达式可用 `response`（上一步响应）、`request`（条件步骤里为 `null`）、`param`、`steps`；`steps[N]` 是同一章节第 N 步的 `{ request, response, status, assertions }`，例如 `steps[1].response.body.data.enabled == false`。
+- 条件里不能写 `=> param.xxx` 赋值；求值报错（如引用不存在的步骤）→ 条件步骤失败，后续引用它的分支步骤全部跳过。
+- `所属条件分支` 每行 `条件步骤序号:true` 或 `条件步骤序号:false`（也接受 `是/否/真/假`），多行表示同时满足（AND）；只能引用**同一章节内序号更小**的条件步骤。写 `无` 表示不限制。
+- 分支不满足的步骤状态是「跳过」：不发请求、不执行断言，报告里显示跳过原因；跳过不计入失败，但汇总里单列「跳过 N」。
+- 条件步骤也可以写 `所属条件分支`，即「只有满足某分支时才判断」；被跳过的条件步骤不会产生条件结果，引用它的后续步骤会因「条件步骤 N 未执行」而跳过。
+- 条件步骤不能引用接口文档，也不能写 `url`/参数表/断言/前后置操作；接口步骤不能写 `条件`。`所属条件分支` 必须排在步骤的第一个四级标题。
+- 示例：`examples/conditional-flow.md`（beta 关闭 → 第 3 步跳过、第 4/6 步执行、第 7 步跳过）。
 
 ### 前置操作 / 后置操作
 
@@ -342,7 +378,7 @@ zapi/
 
 ## HTML 报告：步骤可展开/收起
 
-- 每个接口步骤渲染成 `<details class="step step--passed|failed" id="step-N">`，标题行是 `<summary class="step-header">`：状态徽标、`章节 序号. 名称`、方法、URL、耗时。点击标题行展开/收起。
+- 每个步骤渲染成 `<details class="step step--passed|failed|skipped" id="step-N">`，标题行是 `<summary class="step-header">`：状态徽标、`章节 序号. 名称`、方法、URL、耗时；条件步骤显示「条件步骤」与「条件成立/不成立」，带分支的步骤显示「分支 2:true」，跳过步骤显示「跳过」徽标与原因。点击标题行展开/收起。
 - 通过步骤默认收起，失败步骤带 `open` 默认展开；顶部工具栏有「全部展开 / 全部收起」，打印前自动全部展开、打印后恢复。
 - 改样式只改 `templates/response.html`（`.step`、`.step-header`、`.toolbar` 与末尾脚本）；改步骤结构要同步 `scripts/lib/report.mjs` 的 `renderStep`，`<details>` 与 `<summary>` 必须成对，`{{STEPS}}` 占位符契约不变。
 - 报告末尾内嵌一份结构化数据：`<script type="application/json" id="zapi-data">{{DATA}}</script>`，由 `report` 子命令读取；改报告字段时同步 `scripts/lib/report.mjs` 的 `buildReportData` 与 `scripts/lib/inspect.mjs`。`{{DATA}}` 占位符契约不变，旧报告没有它时 `report` 退回读 meta 标签并提示重新 run。
@@ -454,6 +490,8 @@ node scripts/zapi.mjs set --json                       # 机器可读
 - **默认超时 30 秒**：单次请求超时即该步骤失败，可用 `--timeout` 调整。
 - **不自动重试**：失败就是失败，不重发请求。
 - **顺序执行**：前置条件 → 测试流程，严格按序号；某步失败后继续执行后续步骤，便于一次看到全部问题。
+- **条件分支**：步骤执行前先检查「所属条件分支」，任一引用不满足即跳过（不发请求、不执行断言）；条件步骤本身通过后，其结果才可供后续分支引用。
+- **跳过不算失败**：退出码仍按失败步骤数决定；汇总里单列「跳过 N」，报告里跳过步骤默认收起。
 - **后置操作在断言失败后仍执行**：请求失败或前置操作失败时不会执行；断言失败后仍会执行，所以 token 可能已写入 `param`，但该步骤仍是失败状态。
 - **方法推断**：url 段首没写方法时，有请求体 → POST，否则 GET；报告里标「推断」。
 - **GET/HEAD 不能带请求体**：运行期报错并终止该步骤，退出码 1；`--check` 不拦。
@@ -478,6 +516,7 @@ node scripts/zapi.mjs set --json                       # 机器可读
 - 改配置项（`apiPath`/`autoTestPath`）：`scripts/lib/config.mjs` 的 `CONFIG_KEYS`、`CONFIG_KEY_HINTS` 与 `scripts/zapi.mjs` 的 `cmdSet` 同步改，并在 `scripts/test/regression.test.mjs` 补用例。
 - 改报告步骤结构：`templates/response.html` 与 `scripts/lib/report.mjs` 的 `renderStep` 同步改，`<details>`/`<summary>` 成对；`{{STEPS}}` 占位符契约不变。
 - 改报告数据字段：`scripts/lib/report.mjs` 的 `buildReportData` 与 `scripts/lib/inspect.mjs` 的 `formatReportText` 同步改；`{{DATA}}` 占位符契约不变。
+- 改条件步骤：`scripts/lib/parser.mjs` 的 `parseBranch`/`parseConditions`/`validateBranches`、`scripts/lib/runner.mjs` 的 `evaluateBranch`/`runConditionStep`、`scripts/lib/report.mjs` 的 `renderConditions` 与 `buildReportData` 的 `kind`/`branch`/`conditionResult`/`skippedReason` 同步改；`examples/conditional-flow.md` 与回归用例覆盖 true/false/跳过。
 - 改完先用 `examples/mock-server.mjs` + `examples/user-flow.md` 回归（应 5/5 通过），再跑 `node --test scripts/test/regression.test.mjs`，最后跑真实流程。
 
 ## 常见错误
@@ -502,6 +541,11 @@ node scripts/zapi.mjs set --json                       # 机器可读
 | 用户说「xxx 没写入 param.json」 | 先按「排查：xxx 没写入 param.json」判断是脚本不回写还是流程写错，别直接改流程 |
 | 输出「公共参数未回写」 | 后置赋值没成功（表达式报错或求值为 undefined），不是开关没生效；看报告里该后置操作的错误 |
 | 断言全过但结果明显不对 | 检查 `.size`（数组没有该属性，断言恒真）、19 位 Long 精度、正则 `{n}` 量词；见「断言空过与精度」 |
+| 条件步骤不能引用接口文档 | 条件步骤只做判断，不发请求；要发请求请写成接口步骤 |
+| 接口步骤不能写「条件」 | 「条件」只属于条件步骤；接口步骤的断言写在「断言」段 |
+| 「所属条件分支」只能引用前面的条件步骤 | 引用序号必须小于当前步骤，且目标必须是条件步骤 |
+| 条件步骤 N 未执行（被跳过或执行失败） | 被引用的条件步骤本身被跳过了；给条件步骤也加上相同的「所属条件分支」，或调整分支 |
+| 「条件」只做判断，不能使用 => 赋值 | 条件里不能写 `=> param.xxx`；要赋值请放到接口步骤的后置操作 |
 | 提示：断言「…」使用了 .size | `--check` 的写法告警：数组没有 `.size`，断言可能恒真；改成 `.length` 后重跑 |
 | report 报告不存在 | 先 `run` 生成报告，或用 `--file` 指定 `response/` 下的文件名 |
 | 报告由旧版本生成 | 旧报告没有内嵌数据，只能读 meta 摘要；重新 `run` 生成新报告 |
@@ -518,6 +562,8 @@ node scripts/zapi.mjs set --json                       # 机器可读
 - [ ] 报告里每个步骤是 `<details class="step">`，点击标题可展开/收起；失败步骤默认展开；「全部展开/全部收起」可用。
 - [ ] `results examples/user-flow.md` 能列出该报告；`results examples/user-flow.md --prune` 只保留最新一份。
 - [ ] `report examples/user-flow.md` 输出 5 个步骤与「断言：14/14 通过」，退出码 0。
+- [ ] `node scripts/zapi.mjs run examples/conditional-flow.md` 退出码 0，输出「6 通过 / 0 失败 / 2 跳过 / 共 8」，第 3、7 步显示跳过原因。
+- [ ] `node scripts/zapi.mjs run examples/conditional-flow.md --check` 输出「条件步骤：2 个（条件分支引用 7 处）」。
 - [ ] `node --test scripts/test/regression.test.mjs` 全部通过。
 - [ ] `node scripts/zapi.mjs set autoTestPath "tests/api"` 写入配置；`set` 能列出 `apiPath`、`autoTestPath` 两项。
 - [ ] 设置 `autoTestPath` 后 `new "1. 登录 POST /api/auth/login"` 在 `tests/api/` 下生成 `登录.md`；未设置时同样命令退出码 2 并提示先 `set autoTestPath`。
