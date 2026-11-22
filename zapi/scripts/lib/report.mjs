@@ -2,6 +2,7 @@ import fs from "node:fs/promises";
 import { readFileSync } from "node:fs";
 import path from "node:path";
 import { fileURLToPath } from "node:url";
+import { stringifyJson, scalarText } from "./json.mjs";
 
 const HERE = path.dirname(fileURLToPath(import.meta.url));
 const pkg = JSON.parse(readFileSync(path.resolve(HERE, "../package.json"), "utf8"));
@@ -118,7 +119,7 @@ function serializeOp(op) {
 
 /** JSON 放进 <script> 前转义 <、U+2028、U+2029，避免提前闭合标签或破坏解析。 */
 function serializeData(data) {
-  return JSON.stringify(data)
+  return stringifyJson(data)
     .replace(/</g, "\\u003c")
     .replace(/\u2028/g, "\\u2028")
     .replace(/\u2029/g, "\\u2029");
@@ -288,7 +289,7 @@ function renderRequest(request, overrides) {
         ? request.bodyText
         : request.bodyType === "multipart"
           ? renderMultipartBody(request)
-          : JSON.stringify(request.body, null, 2);
+          : stringifyJson(request.body, 2);
   const isForm = request.bodyType === "urlencoded" || request.bodyType === "multipart";
   const bodyMarks = overrideMarks(overrides, isForm ? "form" : "body");
   const bodyNote = renderOverrideNote(bodyMarks);
@@ -317,7 +318,7 @@ function renderMultipartBody(request) {
       lines.push(`${key} = (文件) ${file.path}`);
       continue;
     }
-    lines.push(`${key} = ${typeof value === "string" ? value : JSON.stringify(value)}`);
+    lines.push(`${key} = ${scalarText(value)}`);
   }
   return lines.join("\n");
 }
@@ -326,7 +327,7 @@ function renderResponse(response) {
   if (!response) {
     return '<section class="block"><h3>响应</h3><p class="muted">无响应（请求未发送或失败）。</p></section>';
   }
-  const bodyText = typeof response.body === "string" ? response.body : JSON.stringify(response.body, null, 2);
+  const bodyText = typeof response.body === "string" ? response.body : stringifyJson(response.body, 2);
   const codeClass = response.code >= 200 && response.code < 300 ? "ok" : "bad";
   return `<section class="block"><h3>响应</h3>
     <p class="response-line"><span class="status-code status-code--${codeClass}">${esc(
@@ -350,7 +351,7 @@ function renderKvTable(title, object, marks) {
     .map(([key, value]) => {
       const mark = marks && marks.get(key);
       return `<tr><td><code>${esc(key)}</code>${mark ? overrideBadge(mark) : ""}</td><td>${esc(
-        typeof value === "string" ? value : JSON.stringify(value),
+        scalarText(value),
       )}</td></tr>`;
     })
     .join("");

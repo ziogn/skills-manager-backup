@@ -9,6 +9,7 @@ import { listResults, pruneResults } from "./lib/results.mjs";
 import { loadReport, formatReportText, countAssertions } from "./lib/inspect.mjs";
 import { findApiConfig, setConfigValue, CONFIG_KEYS, CONFIG_KEY_HINTS, CONFIG_EXAMPLE } from "./lib/config.mjs";
 import { TestFileError } from "./lib/parser.mjs";
+import { stringifyJson } from "./lib/json.mjs";
 
 const USAGE = `zapi — 把 Markdown 接口测试流程跑成 HTML 响应报告
 
@@ -574,7 +575,7 @@ async function cmdReport(args) {
   }
   const report = await loadReport({ target, file: flags.file });
   if (flags.json) {
-    console.log(JSON.stringify(report, null, 2));
+    console.log(stringifyJson(report, 2));
     return report.legacy ? 0 : report.status === "failed" ? 1 : 0;
   }
   console.log(

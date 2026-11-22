@@ -146,7 +146,7 @@ node scripts/zapi.mjs results examples/user-flow.md --prune
 node --test scripts/test/regression.test.mjs
 ```
 
-`--persist-params` 会把 `token`、`lastOrderId` 写进 `examples/params.json`，验证完记得恢复原样。`api-flow.md` 覆盖接口文档引用、叠加、参数覆盖与 multipart 上传（5/5 通过）；`conditional-flow.md` 覆盖条件步骤、true/false 分支与跳过（6 通过 / 0 失败 / 2 跳过）。回归用例覆盖文档解析、配置查找与写入、`set` 子命令、`autoTestPath` 下 `new` 省略 path、参数覆盖、`--check` 报错、报告内嵌数据、`report`、`results --prune`、`.size` 告警、条件步骤解析/分支校验/执行跳过与旧报告兼容。
+`--persist-params` 会把 `token`、`lastOrderId` 写进 `examples/params.json`，验证完记得恢复原样。`api-flow.md` 覆盖接口文档引用、叠加、参数覆盖与 multipart 上传（5/5 通过）；`conditional-flow.md` 覆盖条件步骤、true/false 分支与跳过（6 通过 / 0 失败 / 2 跳过）。回归用例覆盖文档解析、配置查找与写入、`set` 子命令、`autoTestPath` 下 `new` 省略 path、参数覆盖、`--check` 报错、报告内嵌数据、`report`、`results --prune`、`.size` 告警、条件步骤解析/分支校验/执行跳过、旧报告兼容，以及 19 位大整数在响应体/请求体/模板回传/内嵌数据/`report` 输出中的保精度。
 
 ## 模块
 
@@ -155,9 +155,10 @@ node --test scripts/test/regression.test.mjs
 | `zapi.mjs` | CLI 入口，参数解析与输出 |
 | `lib/parser.mjs` | 章节、编号、表格、DSL 语句的解析与校验；条件步骤（`parseConditions`）与条件分支（`parseBranch`/`validateBranches`） |
 | `lib/dsl.mjs` | 表达式求值（作用域含 `response`/`request`/`param`/`steps`）、`{变量}` 替换、`param` 读写 |
-| `lib/runner.mjs` | 合并公共参数、执行前置条件与测试步骤、条件分支判定（`evaluateBranch`）与跳过、发请求、统计断言、`--check` 的断言写法告警 |
-| `lib/report.mjs` | 渲染 HTML（含条件步骤/分支/跳过）、写入 `response/`、时间戳与重名后缀、生成内嵌结构化数据 |
-| `lib/inspect.mjs` | `report` 子命令：定位报告、解析内嵌数据、格式化输出；旧报告退回 meta 摘要 |
+| `lib/json.mjs` | 保精度 JSON：`parseJson`/`stringifyJson` 与 `JSON.stringify` 语义一致，超出安全整数范围的整数用 `RawNumber` 原样保留 |
+| `lib/runner.mjs` | 合并公共参数、执行前置条件与测试步骤、条件分支判定（`evaluateBranch`）与跳过、发请求（请求体与响应体走保精度 JSON）、统计断言、`--check` 的断言写法告警 |
+| `lib/report.mjs` | 渲染 HTML（含条件步骤/分支/跳过）、写入 `response/`、时间戳与重名后缀、生成内嵌结构化数据（大整数原样输出） |
+| `lib/inspect.mjs` | `report` 子命令：定位报告、用保精度解析读回内嵌数据、格式化输出；旧报告退回 meta 摘要 |
 | `lib/scaffold.mjs` | `new` / `new-doc` 子命令：从模板生成流程与接口文档；`new` 支持 `defaultDir`（autoTestPath）与 `--name` |
 | `lib/config.mjs` | 项目配置：查找 `.zapi/config.json`、读取 `apiPath`/`autoTestPath`、`setConfigValue` 写入、校验 `apiPath`、解析文档引用路径 |
 | `lib/results.mjs` | `results` 子命令：扫描并读取历史报告、`--prune` 清理旧报告 |
@@ -201,6 +202,7 @@ node --test scripts/test/regression.test.mjs
 
 - 每份报告末尾内嵌 `<script type="application/json" id="zapi-data">`，内容是 `buildReportData` 生成的 JSON：流程、文件、生成时间、状态、汇总（含断言数与跳过数）与每个步骤的请求/响应/断言/前后置操作结果；条件相关字段为 `kind`（`interface`/`condition`）、`branch`（`[{number,expected}]`）、`conditions`（`[{number,expr,message,source,passed,valueText,error}]`）、`conditionResult`（`true`/`false`/`null`）、`skippedReason`。
 - 序列化时把 `<` 转成 `\u003c`，并转义 U+2028/U+2029，避免响应体里的 `</script>` 提前闭合标签。
+- 响应体、请求体与内嵌数据统一走 `lib/json.mjs` 的 `stringifyJson`，19 位 Long 等超出 `Number.MAX_SAFE_INTEGER` 的整数原样输出；`report` 用 `parseJson` 读回，不会二次舍入。
 - `report` 子命令用 `lib/inspect.mjs` 读取该数据；旧版本报告没有它时退回读 meta 标签，只给状态与汇总，并提示重新 `run`。
 - 改数据字段时同步 `lib/report.mjs` 的 `buildReportData` 与 `lib/inspect.mjs` 的 `formatReportText`；`{{DATA}}` 占位符契约不变。
 

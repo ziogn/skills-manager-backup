@@ -3,6 +3,8 @@
  * steps 以步骤序号为键，值为 { request, response, status, assertions }，供条件步骤引用前面的步骤。
  */
 
+import { isRawNumber } from "./json.mjs";
+
 export class DslError extends Error {
   constructor(message) {
     super(message);
@@ -108,5 +110,7 @@ function stringifyValue(value) {
   if (typeof value === "number" || typeof value === "boolean" || typeof value === "bigint") {
     return String(value);
   }
+  // 大整数 ID 回传时不能带引号，否则服务端收到的是字符串。
+  if (isRawNumber(value)) return value.raw;
   return JSON.stringify(value);
 }

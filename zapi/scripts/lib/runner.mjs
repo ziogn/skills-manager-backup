@@ -3,6 +3,7 @@ import path from "node:path";
 import { parseTestFile, parseApiDoc, TestFileError } from "./parser.mjs";
 import { requireApiConfig, assertApiDir, resolveDocPath } from "./config.mjs";
 import { evaluate, resolveTemplate, setPath, getPath, UndefinedVariableError } from "./dsl.mjs";
+import { parseJson, stringifyJson, scalarText, isRawNumber, RawNumber } from "./json.mjs";
 
 /**
  * 执行引擎：解析章节 → 合并公共参数 → 按顺序跑前置条件与测试步骤 → 收集结果。
@@ -238,8 +239,9 @@ function previewValue(value) {
   if (typeof value === "number" || typeof value === "boolean" || typeof value === "bigint") {
     return String(value);
   }
+  if (isRawNumber(value)) return value.raw;
   try {
-    const text = JSON.stringify(value);
+    const text = stringifyJson(value);
     return text.length > 200 ? `${text.slice(0, 200)}…` : text;
   } catch {
     return String(value);
@@ -429,12 +431,15 @@ function coerce(raw, type, name) {
     case "number": {
       const value = Number(text);
       if (!Number.isFinite(value)) throw new StepError(`请求体参数「${name}」不是合法数字：${raw}`);
+      // 把 19 位 ID 声明成 number 时同样不能舍入。
+      if (/^-?\d+$/.test(text) && !Number.isSafeInteger(value)) return new RawNumber(text);
       return value;
     }
     case "integer": {
       const value = Number(text);
       if (!Number.isInteger(value)) throw new StepError(`请求体参数「${name}」不是合法整数：${raw}`);
-      return value;
+      // 超出安全整数范围（如 19 位雪花 ID）保留原始字面量，避免发送时被舍入。
+      return Number.isSafeInteger(value) ? value : new RawNumber(text);
     }
     case "boolean": {
       if (text === "true" || text === "1") return true;
@@ -445,7 +450,7 @@ function coerce(raw, type, name) {
     case "array": {
       let parsed;
       try {
-        parsed = JSON.parse(text);
+        parsed = parseJson(text);
       } catch {
         throw new StepError(`请求体参数「${name}」不是合法 JSON：${raw}`);
       }
@@ -471,7 +476,7 @@ function appendQuery(url, query) {
   if (entries.length === 0) return url;
   const search = new URLSearchParams();
   for (const [key, value] of entries) {
-    search.append(key, typeof value === "string" ? value : JSON.stringify(value));
+    search.append(key, scalarText(value));
   }
   const hashIndex = url.indexOf("#");
   const base = hashIndex >= 0 ? url.slice(0, hashIndex) : url;
@@ -500,7 +505,7 @@ async function sendRequest(request, ctx) {
           if (key.toLowerCase() === "content-type") delete headers[key];
         }
       } else {
-        init.body = JSON.stringify(request.body);
+        init.body = stringifyJson(request.body);
         if (!hasHeader(headers, "content-type")) headers["Content-Type"] = "application/json";
       }
     }
@@ -515,7 +520,7 @@ async function sendRequest(request, ctx) {
     const contentType = responseHeaders["content-type"] || "";
     if (contentType.includes("json") || /^\s*[\[{]/.test(rawBody)) {
       try {
-        body = JSON.parse(rawBody);
+        body = parseJson(rawBody);
       } catch {
         body = rawBody;
       }
@@ -588,7 +593,7 @@ function encodeForm(form) {
       }
       return;
     }
-    search.append(prefix, typeof value === "string" ? value : JSON.stringify(value));
+    search.append(prefix, scalarText(value));
   };
   for (const [key, value] of Object.entries(form)) walk(key, value);
   return search.toString();
@@ -606,7 +611,7 @@ async function buildFormData(request) {
       return;
     }
     if (fileNames.has(dotted)) return;
-    form.append(prefix, typeof value === "string" ? value : JSON.stringify(value));
+    form.append(prefix, scalarText(value));
   };
   for (const [key, value] of Object.entries(request.body)) walk(key, key, value);
   for (const file of request.files || []) {
@@ -955,7 +960,7 @@ async function loadParams(paramsPath, sourceFile) {
   }
   let parsed;
   try {
-    parsed = JSON.parse(raw);
+    parsed = parseJson(raw);
   } catch (err) {
     throw new TestFileError(`公共参数文件不是合法 JSON：${paramsPath}（${err.message}）`, {
       file: sourceFile,
@@ -977,7 +982,7 @@ export async function persistParams({ paramsPath, params, assigned }) {
   let current = {};
   try {
     const raw = await fs.readFile(paramsPath, "utf8");
-    const parsed = JSON.parse(raw);
+    const parsed = parseJson(raw);
     if (parsed && typeof parsed === "object" && !Array.isArray(parsed)) current = parsed;
   } catch (err) {
     if (!err || err.code !== "ENOENT") throw err;
@@ -990,6 +995,6 @@ export async function persistParams({ paramsPath, params, assigned }) {
     written.push(key);
   }
   await fs.mkdir(path.dirname(paramsPath), { recursive: true });
-  await fs.writeFile(paramsPath, `${JSON.stringify(current, null, 2)}\n`, "utf8");
+  await fs.writeFile(paramsPath, `${stringifyJson(current, 2)}\n`, "utf8");
   return { path: paramsPath, keys: written };
 }

@@ -1,6 +1,7 @@
 import fs from "node:fs/promises";
 import path from "node:path";
 import { listResults } from "./results.mjs";
+import { parseJson, stringifyJson } from "./json.mjs";
 
 /**
  * report 子命令：读取 HTML 报告里内嵌的结构化数据，打印步骤、断言与响应摘要。
@@ -31,7 +32,7 @@ export async function loadReport({ target, file = null }) {
   }
   let data;
   try {
-    data = JSON.parse(match[1]);
+    data = parseJson(match[1]);
   } catch (err) {
     throw new ReportError(`报告内嵌数据不是合法 JSON：${reportPath}（${err.message}）`);
   }
@@ -166,7 +167,7 @@ function responseText(response) {
   if (!response || response.body == null) return "";
   if (typeof response.body === "string") return response.body;
   try {
-    return JSON.stringify(response.body);
+    return stringifyJson(response.body);
   } catch {
     return String(response.body);
   }

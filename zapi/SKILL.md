@@ -133,7 +133,7 @@ zapi/
 | token | string | 是 | 登录令牌 | {token} |
 ```
 
-- 参数类型：`string`、`number`、`integer`、`boolean`、`object`、`array`、`null`（也接受 字符串/数字/整数/布尔/对象/数组）。
+- 参数类型：`string`、`number`、`integer`、`boolean`、`object`、`array`、`null`（也接受 字符串/数字/整数/布尔/对象/数组）。`integer`/`number` 的整数值超出 `Number.MAX_SAFE_INTEGER`（如 19 位雪花 ID）时按原始字面量发送，不会被舍入。
 - 是否必填：`是` / `否`。必填且值为空 → 该步骤失败；选填且值为空 → 不发送该参数。
 - 请求体参数名支持点号嵌套：`user.name` → `{"user":{"name":...}}`。
 - 接口规格已沉淀成接口文档时，步骤可以只写 `> 文档名.md` 引用，再叠加断言与前后置操作，或按参数名覆盖参数段，见「接口集合」。
@@ -154,8 +154,8 @@ zapi/
 | - | - |
 | `response` | 本次响应 |
 | `response.code` | HTTP 状态码 |
-| `response.body` | 响应体（JSON 自动解析，否则为文本） |
-| `response.rawBody` | 原始响应文本（未经 JSON.parse，19 位 Long 等大整数不丢精度） |
+| `response.body` | 响应体（JSON 自动解析，否则为文本；超出安全整数范围的整数保留原样） |
+| `response.rawBody` | 原始响应文本（未经解析，需要正则兜底时用） |
 | `response.headers` | 响应头（键名小写） |
 | `request` | 本次请求：`method`、`url`、`headers`、`path`、`query`、`body` |
 | `param` | 公共参数（可读写） |
@@ -170,7 +170,7 @@ zapi/
 #### 断言空过与精度
 
 - 数组没有 `.size`：`response.body.data.records.size != 0` 恒为 `undefined != 0` → true，断言永远通过。改成 `.length != 0` 保留原意，不要为了通过删掉「数据非空」断言；并在流程文件顶部 HTML 注释或交付说明里写清原表达式为什么失效。
-- 19 位 Long 经 `JSON.parse` 会舍入（`2118170102206758914` → `2118170102206759000`），不要用 `response.body...staffId` 比较或回传；用 `response.rawBody` 正则取原样数字，例如 `{1.response.rawBody.match(/"staffId":(2118170102206758914)/)[1]}`。
+- 19 位 Long 等大整数不会被舍入：`response.body` 用内置解析器读取，超出 `Number.MAX_SAFE_INTEGER` 的整数原样保留，报告 HTML 与内嵌数据也原样输出。比较用 `String(response.body.data.staffId) === "2118170102206758914"`；不要用 `===` 直接比数字字面量（字面量本身会被舍入），`==` 也会因字面量舍入而失真。`{1.response.body.data.staffId}` 回传不带引号，可直接拼进 URL 或请求体。`response.rawBody` 仍可用于正则兜底。
 - 正则量词 `{n}` 这类字母开头的花括号会被当成变量（如 `{n}` 报「未定义」）；纯数字量词 `{19}` 会原样保留，不会被替换。用 `\d+` 或写死数字。
 - 断言写完后用 `report <path>` 核对断言条数与通过数；`run --json` 的 `steps[].assertions` 与 `summary.assertions` 也带明细，不必打开 HTML。
 
