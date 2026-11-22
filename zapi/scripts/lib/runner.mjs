@@ -466,6 +466,9 @@ function coerce(raw, type, name) {
       return null;
     case "file":
       return String(raw);
+    // enum 只表达「取值来自固定集合」，按字符串发送；可选值写在参数描述里。
+    case "enum":
+      return String(raw);
     default:
       throw new StepError(`未知参数类型「${type}」`);
   }
@@ -889,6 +892,15 @@ function addWarning(ctx, warning) {
 
 export async function checkTestFile(filePath, ctx = { stack: [] }) {
   const absPath = path.resolve(filePath);
+  const text = await readText(absPath);
+  return checkTestText(text, absPath, ctx);
+}
+
+/**
+ * 与 checkTestFile 相同的静态校验，但正文由调用方给出（写盘前预检用）。
+ * 引用的前置流程、接口文档、上传文件仍从磁盘读取。
+ */
+export async function checkTestText(text, absPath, ctx = { stack: [] }) {
   if (ctx.stack.includes(absPath)) {
     throw new TestFileError(
       `前置条件循环引用：${[...ctx.stack, absPath].map((item) => path.basename(item)).join(" → ")}`,
@@ -897,7 +909,6 @@ export async function checkTestFile(filePath, ctx = { stack: [] }) {
   }
   ctx.stack.push(absPath);
   try {
-    const text = await readText(absPath);
     const ast = parseTestFile(text, absPath);
     const paramsPath = path.resolve(path.dirname(absPath), ast.paramsRef);
     await loadParams(paramsPath, absPath);

@@ -108,6 +108,8 @@ const TYPE_ALIASES = new Map([
   ["文件", "file"],
   ["upload", "file"],
   ["binary", "file"],
+  ["enum", "enum"],
+  ["枚举", "enum"],
 ]);
 
 /**
@@ -356,7 +358,19 @@ export function parseApiDoc(text, filePath) {
     preOps: parseOps(byName.get("前置操作"), lines, file, "前置操作", { level: 3 }),
     postOps: parseOps(byName.get("后置操作"), lines, file, "后置操作", { level: 3 }),
     sections: Object.fromEntries(h2s.map((node) => [node.text, { line: node.line, endLine: node.endLine }])),
+    sectionRanges: Object.fromEntries(
+      h2s.map((node, index) => [canonicalNames[index], { line: node.line, endLine: node.endLine }]),
+    ),
   };
+}
+
+/** 四级标题的规范名 → 行区间，供增量更新定位章节。 */
+function sectionRangesOf(sectionNodes) {
+  const out = {};
+  for (const { canonical, node } of sectionNodes) {
+    out[canonical] = { line: node.line, endLine: node.endLine };
+  }
+  return out;
 }
 
 /** 读取「响应体示例」里的第一个围栏代码块；写「无」表示没有示例。 */
@@ -539,6 +553,7 @@ function parseStep(node, expectedNumber, lines, file, sectionLabel) {
       name,
       line: node.line,
       endLine: node.endLine,
+      sectionRanges: sectionRangesOf(sectionNodes),
       docRef: null,
       branch,
       conditions: parseConditions(sections.get("条件"), lines, file),
@@ -578,6 +593,7 @@ function parseStep(node, expectedNumber, lines, file, sectionLabel) {
     name,
     line: node.line,
     endLine: node.endLine,
+    sectionRanges: sectionRangesOf(sectionNodes),
     docRef,
     branch,
     conditions: [],
@@ -663,7 +679,7 @@ function parseConditions(node, lines, file) {
   return items;
 }
 
-function parseConditionStatement(text, { file, line }) {
+export function parseConditionStatement(text, { file, line }) {
   const trimmed = String(text).trim();
   if (/^assert\b/.test(trimmed)) {
     const statement = parseStatement(trimmed, { file, line });
@@ -1070,11 +1086,24 @@ function splitTableRow(line) {
   return cells;
 }
 
+/** 把参数类型别名归一成规范名；无法识别时返回 null。 */
+export function normalizeParamType(value) {
+  return TYPE_ALIASES.get(String(value).trim().toLowerCase()) || null;
+}
+
+/** 把「是否必填」归一成布尔值；无法识别时返回 null。 */
+export function normalizeRequired(value) {
+  const key = String(value).trim().toLowerCase();
+  if (["是", "true", "yes", "y", "required", "必填"].includes(key)) return true;
+  if (["否", "false", "no", "n", "optional", "选填", "非必填"].includes(key)) return false;
+  return null;
+}
+
 function parseParamType(value, file, line) {
-  const type = TYPE_ALIASES.get(String(value).trim().toLowerCase());
+  const type = normalizeParamType(value);
   if (!type) {
     throw new TestFileError(
-      `未知的参数类型「${value}」，可用：string、number、integer、boolean、object、array、null、file`,
+      `未知的参数类型「${value}」，可用：string、number、integer、boolean、object、array、null、file、enum`,
       { file, line },
     );
   }
@@ -1082,10 +1111,11 @@ function parseParamType(value, file, line) {
 }
 
 function parseRequired(value, file, line) {
-  const key = String(value).trim().toLowerCase();
-  if (["是", "true", "yes", "y", "required", "必填"].includes(key)) return true;
-  if (["否", "false", "no", "n", "optional", "选填", "非必填"].includes(key)) return false;
-  throw new TestFileError(`「是否必填」只能是 是/否，实际是「${value}」`, { file, line });
+  const required = normalizeRequired(value);
+  if (required === null) {
+    throw new TestFileError(`「是否必填」只能是 是/否，实际是「${value}」`, { file, line });
+  }
+  return required;
 }
 
 function normalizeHeading(text) {
