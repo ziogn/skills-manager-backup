@@ -118,33 +118,80 @@ function sanitizeName(value) {
 }
 
 /**
- * new-doc 子命令：用 templates/api-doc.md 作为骨架，替换一级标题（接口描述）。
- * target 只有文件名、且项目声明了 apiPath 时，落到 apiPath 目录下。
+ * 接口文档文件名：`[接口描述]-[接口路径(/→-)]-[接口请求方式].md`。
+ * 例：{ description: "添加用户", url: "/api/student/add", method: "POST" }
+ *   → 添加用户-api-student-add-post.md
  */
-export async function createApiDoc({ target, description = "", force = false, apiDir = null }) {
-  if (!target) {
-    throw new Error('new-doc 需要目标路径，例如：new-doc login "用户登录"');
-  }
+export function apiDocFileName({ description, url, method = "GET" }) {
+  const desc = sanitizeName(description) || "接口";
+  const pathPart = String(url || "")
+    .trim()
+    .replace(/^https?:\/\/[^/]+/i, "")
+    .replace(/^\{baseUrl\}/i, "")
+    .replace(/^\/+/, "")
+    .replace(/\//g, "-")
+    .replace(/[\\:*?"<>|]/g, "-")
+    .replace(/\s+/g, "-")
+    .replace(/-+/g, "-")
+    .replace(/^-+|-+$/g, "");
+  const verb = String(method || "GET").trim().toLowerCase() || "get";
+  return `${[desc, pathPart, verb].filter(Boolean).join("-")}.md`;
+}
+
+/**
+ * new-doc 子命令：用 templates/api-doc.md 作为骨架，替换一级标题（接口描述）。
+ * - 只给 target 时按原逻辑解析路径；target 只有文件名、且项目声明了 apiPath 时，落到 apiPath 目录下。
+ * - 给了 url 时，位置参数全部当接口描述，文件名按命名规范推导，并预填 url 段。
+ */
+export async function createApiDoc({
+  target,
+  description = "",
+  force = false,
+  apiDir = null,
+  url = null,
+  method = null,
+}) {
+  const urlText = typeof url === "string" ? url.trim() : "";
   let absPath;
-  if (path.isAbsolute(target)) {
-    absPath = target;
-  } else if (target.includes("/") || target.includes(path.sep)) {
-    absPath = path.resolve(target);
-  } else if (apiDir) {
-    absPath = path.resolve(apiDir, target);
+  let title;
+  if (urlText) {
+    const desc = [target, description]
+      .filter((value) => typeof value === "string" && value.trim())
+      .join(" ")
+      .trim();
+    title = desc || "接口";
+    absPath = path.resolve(apiDir || process.cwd(), apiDocFileName({ description: title, url: urlText, method }));
   } else {
-    absPath = path.resolve(target);
+    if (!target) {
+      throw new Error('new-doc 需要目标路径，例如：new-doc login "用户登录"');
+    }
+    if (path.isAbsolute(target)) {
+      absPath = target;
+    } else if (target.includes("/") || target.includes(path.sep)) {
+      absPath = path.resolve(target);
+    } else if (apiDir) {
+      absPath = path.resolve(apiDir, target);
+    } else {
+      absPath = path.resolve(target);
+    }
+    if (!/\.md$/i.test(absPath)) absPath += ".md";
+    title = description.trim().replace(/\s+/g, " ") || path.basename(absPath, ".md");
   }
-  if (!/\.md$/i.test(absPath)) absPath += ".md";
   if (!force && (await fileExists(absPath))) {
     throw new Error(`文件已存在：${absPath}（如需覆盖请加 --force）`);
   }
 
-  const title = description.trim().replace(/\s+/g, " ") || path.basename(absPath, ".md");
   const template = await fs.readFile(TEMPLATE_DOC_PATH, "utf8");
   const ast = parseApiDoc(template, TEMPLATE_DOC_PATH);
   const lines = template.replace(/\r\n?/g, "\n").split("\n");
   lines.splice(ast.titleLine, 1, `# ${title}`);
+  if (urlText) {
+    const methodText = String(method || "GET").trim().toUpperCase();
+    const urlLine = /^(GET|POST|PUT|PATCH|DELETE|HEAD|OPTIONS)\s+/i.test(urlText)
+      ? urlText
+      : `${methodText} ${normalizeUrl(urlText)}`;
+    lines.splice(ast.url.line, 1, urlLine);
+  }
   let output = lines.join("\n");
   if (!output.endsWith("\n")) output += "\n";
 

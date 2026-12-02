@@ -11,6 +11,7 @@ import { findApiConfig, requireApiConfig, resolveDocPath, setConfigValue } from 
 import { mergeStepWithDoc, persistParams, runTestFile, summarize } from "../lib/runner.mjs";
 import { renderReport } from "../lib/report.mjs";
 import { isRawNumber, parseJson, stringifyJson } from "../lib/json.mjs";
+import { apiDocFileName } from "../lib/scaffold.mjs";
 
 const CLI = fileURLToPath(new URL("../zapi.mjs", import.meta.url));
 const FENCE = "```";
@@ -1001,6 +1002,38 @@ test("new 未设置 autoTestPath 时只写描述会提示先 set", async () => {
   });
   assert.equal(result.status, 2);
   assert.match(result.stderr, /set autoTestPath/);
+  await fs.rm(root, { recursive: true, force: true });
+});
+
+test("apiDocFileName 按「接口描述-路径-方法」生成文件名", () => {
+  assert.equal(
+    apiDocFileName({ description: "添加用户", url: "/api/student/add", method: "POST" }),
+    "添加用户-api-student-add-post.md",
+  );
+  assert.equal(
+    apiDocFileName({ description: "查询用户详情", url: "{baseUrl}/api/users/{id}", method: "GET" }),
+    "查询用户详情-api-users-{id}-get.md",
+  );
+});
+
+test("new-doc --url 按命名规范生成文件并预填 url 段", async () => {
+  const root = await makeTempProject();
+  await fs.mkdir(path.join(root, ".zapi"), { recursive: true });
+  await fs.mkdir(path.join(root, "docs", "apiCollects"), { recursive: true });
+  await fs.writeFile(
+    path.join(root, ".zapi", "config.json"),
+    JSON.stringify({ apiPath: "docs/apiCollects" }),
+  );
+  const result = spawnSync(
+    process.execPath,
+    [CLI, "new-doc", "添加用户", "--url", "/api/student/add", "--method", "POST"],
+    { cwd: root, encoding: "utf8" },
+  );
+  assert.equal(result.status, 0, result.stderr);
+  const file = path.join(root, "docs", "apiCollects", "添加用户-api-student-add-post.md");
+  const text = await fs.readFile(file, "utf8");
+  assert.match(text, /^# 添加用户$/m);
+  assert.match(text, /^POST \{baseUrl\}\/api\/student\/add$/m);
   await fs.rm(root, { recursive: true, force: true });
 });
 

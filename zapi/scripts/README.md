@@ -66,7 +66,7 @@ node scripts/zapi.mjs results examples/user-flow.md --prune
 
 ```bash
 node scripts/zapi.mjs new [path] [流程描述] [--force] [--name <名称>]
-node scripts/zapi.mjs new-doc <path> [接口描述] [--force]
+node scripts/zapi.mjs new-doc <path|接口描述> [接口描述] [--url <路径>] [--method <方法>] [--force]
 node scripts/zapi.mjs set [变量名] [变量值] [--json]
 node scripts/zapi.mjs run <path> [--timeout <ms>] [--json] [--persist-params]
 node scripts/zapi.mjs run <path> --check
@@ -78,7 +78,7 @@ node scripts/zapi.mjs report <path> [--file <报告>] [--assertions] [--body] [-
 | 子命令 | 参数 | 行为 |
 | - | - | - |
 | `new` | 可选 `path`、可选流程描述、`--force`、`--name` | 用 `templates/test-flow.md` 生成新流程；创建同级 `params.json` 与 `response/`；配置了 `autoTestPath` 时可省略 `path`，文件落到默认目录，文件名取第一个接口步骤名或 `--name` |
-| `new-doc` | `path`、可选接口描述、`--force` | 用 `templates/api-doc.md` 生成单接口文档；只写文件名时落到 `apiPath` 目录 |
+| `new-doc` | `path` 或接口描述、可选接口描述、`--url`、`--method`、`--force` | 用 `templates/api-doc.md` 生成单接口文档；只写文件名时落到 `apiPath` 目录；给 `--url` 时按 `[接口描述]-[路径]-[方法].md` 推导文件名并预填 `url` 段 |
 | `set` | 可选变量名、可选变量值、`--json` | 读写 `.zapi/config.json` 的 `apiPath`/`autoTestPath`；不带参数列出当前配置，只给变量名查单项，给变量名+值写入（保留其他键） |
 | `run` | `path`、`--timeout`、`--check`、`--json`、`--persist-params` | 解析并执行；报告写入同级 `response/`；`--persist-params` 回写 `=> param.xxx` 赋值；文本输出带每步断言数、条件结果、跳过原因与失败断言明细，`--json` 的 `steps[].assertions`/`failedOps`/`responseCode`/`kind`/`branch`/`conditionResult`/`skippedReason` 给结构化明细 |
 | `results` | `path`、`--json`、`--prune`、`--keep` | 列出该文件的历史报告；`--prune` 删除旧报告，默认保留最新 1 份，`--keep 0` 清空 |
@@ -98,10 +98,11 @@ node scripts/zapi.mjs report <path> [--file <报告>] [--assertions] [--body] [-
 - 配置：项目根目录 `.zapi/config.json`，形如 `{"apiPath": "docs/apiCollects", "autoTestPath": "tests/api"}`；两个键都相对该文件所在目录解析，可只写其中一个。`apiPath` 是接口文档目录，`autoTestPath` 是测试流程默认目录。
 - 查找：从 cwd 向上逐级找；找不到再退到测试文件所在目录向上找。没有配置时，不引用接口文档的流程照常运行。
 - 文档：一份 Markdown 一个接口，二级标题固定 11 段（`url`、`请求头参数`、`path 参数`、`query 参数`、`param 参数`、`请求体参数`、`响应体结构`、`响应体示例`、`断言`、`前置操作`、`后置操作`）。
+- 文件名：`[接口描述]-[接口路径(/→-)]-[接口请求方式].md`，例如 `添加用户-api-student-add-post.md`；`new-doc "添加用户" --url /api/student/add --method POST` 会按规范推导文件名并预填 `url` 段。
 - `param 参数` 的编码由 `请求头参数` 的 `Content-Type` 决定：`application/x-www-form-urlencoded`（未声明时的默认）或 `multipart/form-data`；其他类型报错。
 - 上传文件：`param 参数` 里参数类型写 `file`（别名 `文件`/`upload`/`binary`），参数示例写文件路径，相对声明该行的 Markdown 文件解析；未声明 `Content-Type` 但含 `file` 参数时自动按 multipart 发送，multipart 时脚本会删掉手写的 `Content-Type` 交给 fetch 生成 boundary。
 - `--check` 会校验 `file` 参数指向的文件存在（缺失退出码 2），并输出「上传文件：N 个」；编码冲突属运行期约束，`--check` 不拦。
-- 引用：流程步骤写 `> user-detail.md`；`./`、`../` 相对流程文件，其余相对 `apiPath`，绝对路径原样。
+- 引用：流程步骤写 `> 添加用户-api-student-add-post.md`；`./`、`../` 相对流程文件，其余相对 `apiPath`，绝对路径原样。
 - 叠加：接口规格取自文档；断言与前后置操作按「文档在前、流程在后」拼接，报告里带来源徽标。
 - 覆盖：引用文档的步骤可写 `请求头参数`、`path 参数`、`query 参数`、`param 参数`、`请求体参数`，按参数名整行替换文档同名行；文档独有行保留，流程新增参数追加，写 `无` 表示不覆盖。覆盖行的 `{变量}` 与 `file` 路径按流程文件解析，`--check` 一并校验并输出「覆盖参数：N 项」。
 - 实现：`lib/config.mjs` 负责配置与路径，`lib/parser.mjs` 的 `parseApiDoc` 负责文档解析，`lib/runner.mjs` 的 `mergeStepWithDoc` 负责叠加。
@@ -189,7 +190,7 @@ node --test scripts/test/regression.test.mjs
 | 模板 | 用途 | 生成时替换 |
 | - | - | - |
 | `templates/test-flow.md` | `new` 生成测试流程 | 一级标题 → 文件名；`## 前置条件` 正文 → 前置引用；`## 测试流程` 正文 → 步骤 |
-| `templates/api-doc.md` | `new-doc` 生成接口文档 | 一级标题 → 接口描述（省略时用文件名）；11 个二级标题原样保留 |
+| `templates/api-doc.md` | `new-doc` 生成接口文档 | 一级标题 → 接口描述（省略时用文件名）；`--url` 时预填 `url` 段；11 个二级标题原样保留 |
 
 `api-doc.md` 的 11 个二级标题是解析契约，改模板时不要增删或调序；`new-doc` 生成后会立即用 `parseApiDoc` 自校验。
 

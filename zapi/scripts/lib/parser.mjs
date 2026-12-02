@@ -436,7 +436,7 @@ function parseStep(node, expectedNumber, lines, file, sectionLabel) {
     const value = refMatch[1].replace(/^`|`$/g, "").trim();
     if (!/\.md$/i.test(value)) {
       throw new TestFileError(
-        `步骤引用必须是 .md 文件，实际是「${value}」；写法：> user-detail.md（相对 apiPath）或 > ./local.md（相对本文件）`,
+        `步骤引用必须是 .md 文件，实际是「${value}」；写法：> 添加用户-api-student-add-post.md（相对 apiPath）或 > ./local.md（相对本文件）`,
         { file, line: index },
       );
     }

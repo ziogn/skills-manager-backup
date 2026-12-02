@@ -15,7 +15,7 @@ const USAGE = `zapi — 把 Markdown 接口测试流程跑成 HTML 响应报告
 
 用法：
   node scripts/zapi.mjs new [path] [流程描述] [--force] [--name <名称>]
-  node scripts/zapi.mjs new-doc <path> [接口描述] [--force]
+  node scripts/zapi.mjs new-doc <path|接口描述> [接口描述] [--url <路径>] [--method <方法>] [--force]
   node scripts/zapi.mjs set [变量名] [变量值] [--json]
   node scripts/zapi.mjs run <path> [--timeout <ms>] [--json] [--persist-params]
   node scripts/zapi.mjs run <path> --check
@@ -27,6 +27,7 @@ const USAGE = `zapi — 把 Markdown 接口测试流程跑成 HTML 响应报告
   new      新增测试流程 Markdown 文件；流程描述按行写「1. 名称 方法 /路径」，用「前置: ./x.md」声明前置流程
            设置了 autoTestPath 时可以省略 path，只写流程描述，文件落到 autoTestPath 目录
   new-doc  新增接口文档 Markdown 文件；只写文件名时落到 .zapi/config.json 的 apiPath 目录
+           给 --url 时按「接口描述-路径-方法.md」命名规范推导文件名，并预填 url 段
   set      读写 .zapi/config.json 的配置项（apiPath、autoTestPath）；不带参数时列出当前配置
   run      解析并执行测试流程，结果写入 Markdown 同级 response/ 目录
   results  列出该 Markdown 文件已有的全部响应结果
@@ -39,6 +40,8 @@ const USAGE = `zapi — 把 Markdown 接口测试流程跑成 HTML 响应报告
   --persist-params  把「=> param.xxx」写入的公共参数回写到 JSON 文件
   --force           new / new-doc 覆盖已存在文件
   --name <名称>     new 省略 path 时指定文件名（默认取流程描述里第一个接口步骤名）
+  --url <路径>      new-doc 接口路径，按命名规范推导文件名并预填 url 段
+  --method <方法>   new-doc 请求方式，默认 GET
   --prune           results 删除旧报告，默认只保留最新 1 份
   --keep <n>        --prune 保留份数，0 表示全部删除
   --file <报告>     report 指定报告文件名或路径，默认最新
@@ -59,7 +62,7 @@ const BOOLEAN_FLAGS = new Set([
   "body",
   "full",
 ]);
-const VALUE_FLAGS = new Set(["timeout", "keep", "file", "name"]);
+const VALUE_FLAGS = new Set(["timeout", "keep", "file", "name", "url", "method"]);
 
 class UsageError extends Error {}
 
@@ -261,8 +264,12 @@ async function dirExists(target) {
 async function cmdNewDoc(args) {
   const { positional, flags } = parseArgs(args);
   const target = positional[0];
-  if (!target) {
-    throw new UsageError('new-doc 需要目标路径，例如：new-doc login "用户登录"');
+  const url = typeof flags.url === "string" ? flags.url : null;
+  if (!target && !url) {
+    throw new UsageError(
+      'new-doc 需要目标路径或接口描述，例如：new-doc login "用户登录"；' +
+        '按命名规范生成：new-doc "添加用户" --url /api/student/add --method POST',
+    );
   }
   const description = positional.slice(1).join(" ");
   const config = await findApiConfig({ cwd: process.cwd() });
@@ -274,6 +281,8 @@ async function cmdNewDoc(args) {
     description,
     force: Boolean(flags.force),
     apiDir: config ? config.apiDir : null,
+    url,
+    method: typeof flags.method === "string" ? flags.method : null,
   });
   console.log(`已创建：${result.path}`);
   console.log(`接口描述：${result.title}`);

@@ -26,7 +26,7 @@ description: 把 Markdown 写的接口测试流程解析并执行成可归档的
 3. **只读模板与脚本说明**：编写阶段读 `templates/test-flow.md` 与 `scripts/README.md` 就够；DSL 可用对象与求值作用域以本文「断言 DSL」为准（含 `response.rawBody`），不要为了确认能力去通读 `scripts/lib/`。`parser.mjs`、`runner.mjs`、`dsl.mjs` 只在排查解析/断言报错或扩展能力时定点读。
 4. **写公共参数文件**：文件名可自定义（`param.json`、`params.json` 都行），放在流程 Markdown 同级目录，用 `> ./param.json` 引用。后置操作会写入的键（如 `token`）先放占位值，不要提交真实凭据。
 5. **手写流程 Markdown**：一级标题与文件名同名；三个二级标题固定；接口步骤的四级标题按 `url`、`请求头参数`、`path 参数`、`query 参数`、`param 参数`、`请求体参数`、`断言`、`前置操作`、`后置操作` 顺序。复用登录态时，`## 前置条件` 写 `> ./owner-login.md`，后续步骤用 `{cashierToken}` 引用前置流程写入的公共参数，不要内联重复登录步骤，也不要把 token 明文写进请求头。需要按前序结果分支时，写条件步骤（只含 `所属条件分支`、`条件` 两段），后续步骤用 `所属条件分支` 声明 `2:true` / `2:false`，见「条件步骤与条件分支」。
-6. **接口规格复用（接口集合）**：同一接口会在多个流程里出现时，先把它沉淀成接口文档——项目根目录 `.zapi/config.json` 用 `apiPath` 声明文档目录、用 `autoTestPath` 声明测试流程默认目录（`set` 子命令写入），`node scripts/zapi.mjs new-doc <名称> [接口描述]` 生成 11 段骨架，按 `templates/api-doc.md` 填完。流程步骤只写 `> user-detail.md` 引用，再按需叠加 `#### 断言`/`#### 前置操作`/`#### 后置操作`；参数段可按参数名覆盖文档里的同名行（见「接口集合」）。引用文档的步骤不能再写 `url`。接口变更只改文档一处。
+6. **接口规格复用（接口集合）**：同一接口会在多个流程里出现时，先把它沉淀成接口文档——项目根目录 `.zapi/config.json` 用 `apiPath` 声明文档目录、用 `autoTestPath` 声明测试流程默认目录（`set` 子命令写入），`node scripts/zapi.mjs new-doc "添加用户" --url /api/student/add --method POST` 按命名规范生成 `添加用户-api-student-add-post.md` 与 11 段骨架，按 `templates/api-doc.md` 填完。流程步骤只写 `> 添加用户-api-student-add-post.md` 引用，再按需叠加 `#### 断言`/`#### 前置操作`/`#### 后置操作`；参数段可按参数名覆盖文档里的同名行（见「接口集合」）。引用文档的步骤不能再写 `url`。接口变更只改文档一处。
 7. **静态校验**：`node scripts/zapi.mjs run <path> --check`，退出码 0 再发真实请求。注意 `--check` 只做解析与公共参数读取，不检查「GET 带请求体」这类运行期约束——它通过不代表能跑通。输出里的「提示：」是断言写法告警（如 `.size` 恒真），不阻断运行，但应改掉再跑。
 8. **只跑一次真实请求**：`node scripts/zapi.mjs run <path>`；需要把 `=> param.xxx` 落盘时加 `--persist-params`（默认不加，避免真实 token 落盘）。每次 run 都会新增一份 HTML，不要为了看结果重复跑。
 9. **核对结果**：用 `report <path>` 直接读最新报告，输出步骤、断言通过数与失败断言/响应体，不必打开 HTML；`report <path> --json` 拿结构化数据，`--assertions`/`--body`/`--full` 展开全部断言/响应体/不截断。断言条数要与流程里写的一致，防止 `.size` 这类空过。
@@ -89,9 +89,10 @@ zapi/
     ├── api-flow.md            # 引用接口文档并叠加断言的示例流程
     ├── conditional-flow.md    # 条件步骤与条件分支示例（true/false 分支、跳过）
     ├── apiCollects/           # 接口文档集合（config.json 的 apiPath 指向这里）
-    │   ├── user-detail.md
-    │   ├── order-create.md
-    │   └── form-echo.md
+    │   ├── 查询用户详情-api-users-{id}-get.md
+    │   ├── 创建订单-api-orders-post.md
+    │   ├── 表单回显-api-form-echo-post.md
+    │   └── 上传头像-api-upload-post.md
     └── response/              # 运行后生成的 HTML 报告
 ```
 
@@ -283,7 +284,22 @@ GET {baseUrl}/api/users/{userId}
 
 ### 单接口文档规范
 
-一级标题是接口描述（不必与文件名同名）；二级标题固定 11 段且顺序固定：
+#### 文件命名规范
+
+接口文档文件名固定为 `[接口描述]-[接口路径(/→-)]-[接口请求方式].md`：
+
+| 片段 | 取值 | 示例 |
+| - | - | - |
+| 接口描述 | 与一级标题一致 | `添加用户` |
+| 接口路径 | 去掉开头的 `/`，其余 `/` 全部换成 `-`；路径参数原样保留 | `/api/student/add` → `api-student-add` |
+| 接口请求方式 | 小写 HTTP 方法 | `POST` → `post` |
+
+- 三段用 `-` 连接，扩展名 `.md`；示例：`添加用户` + `POST /api/student/add` → `添加用户-api-student-add-post.md`。
+- 用 `new-doc` 生成时直接按规范推导文件名：`node scripts/zapi.mjs new-doc "添加用户" --url /api/student/add --method POST`，文件落到 `apiPath` 目录，`url` 段预填 `POST {baseUrl}/api/student/add`。
+- 显式给出路径时以显式路径为准（不强制改名），但同一目录内应保持该规范，便于按「描述 / 路径 / 方法」检索。
+- 流程引用时写完整文件名：`> 添加用户-api-student-add-post.md`。
+
+一级标题是接口描述（文件名以它开头，但不必与文件名完全相同）；二级标题固定 11 段且顺序固定：
 
 | 二级标题 | 参与执行 | 说明 |
 | - | - | - |
@@ -342,7 +358,7 @@ GET {baseUrl}/api/users/{userId}
 ```markdown
 ### 1. 查询用户详情
 
-> user-detail.md
+> 查询用户详情-api-users-{id}-get.md
 
 #### 断言
 
@@ -388,7 +404,7 @@ GET {baseUrl}/api/users/{userId}
 
 ```bash
 node scripts/zapi.mjs new [path] [流程描述] [--force] [--name <名称>]
-node scripts/zapi.mjs new-doc <path> [接口描述] [--force]
+node scripts/zapi.mjs new-doc <path|接口描述> [接口描述] [--url <路径>] [--method <方法>] [--force]
 node scripts/zapi.mjs set [变量名] [变量值] [--json]
 node scripts/zapi.mjs run <path> [--timeout <ms>] [--json] [--persist-params]
 node scripts/zapi.mjs run <path> --check
@@ -433,11 +449,12 @@ node scripts/zapi.mjs new ./explicit.md "1. 登录 POST /api/auth/login" # 显�
 - 无法识别的行会被忽略并提示；没有可识别接口时生成一个「待补充接口」占位步骤。
 - 同时创建同级 `params.json`（不存在时，内容为 `{}`）与 `response/` 目录。
 
-### new-doc [path] [接口描述]
+### new-doc [path|接口描述] [接口描述]
 
 新增接口文档。`path` 不以 `.md` 结尾时自动补全；已存在时报错，`--force` 覆盖。
 
-- 只写文件名（如 `user-detail`）且项目有 `.zapi/config.json` 时，落到 `apiPath` 目录；带目录的路径按给定位置创建。
+- 只写文件名（如 `添加用户-api-student-add-post`）且项目有 `.zapi/config.json` 时，落到 `apiPath` 目录；带目录的路径按给定位置创建。
+- 给 `--url` 时位置参数全部当接口描述，文件名按「文件命名规范」推导，并预填 `url` 段：`new-doc "添加用户" --url /api/student/add --method POST` → `添加用户-api-student-add-post.md`；`--method` 省略时按 `GET`。
 - 一级标题取接口描述，省略时用文件名。
 - 生成后立即用 `parseApiDoc` 自校验，模板见 `templates/api-doc.md`。
 - 没有 `.zapi/config.json` 时仍可创建，但会提示先声明 `apiPath`，否则流程引用不到；配置存在但缺 `apiPath` 时报错退出码 2。
@@ -514,6 +531,7 @@ node scripts/zapi.mjs set --json                       # 机器可读
 - 改 `SKILL.md` 或 `scripts/README.md` 前先 read 该文件；是否报 `file has not been read` 取决于所用编辑工具。
 - 改完同步：`SKILL.md` 的命令表、`scripts/README.md` 的命令表与模块表。
 - 改配置项（`apiPath`/`autoTestPath`）：`scripts/lib/config.mjs` 的 `CONFIG_KEYS`、`CONFIG_KEY_HINTS` 与 `scripts/zapi.mjs` 的 `cmdSet` 同步改，并在 `scripts/test/regression.test.mjs` 补用例。
+- 改接口文档命名规范：`scripts/lib/scaffold.mjs` 的 `apiDocFileName` 与 `new-doc` 的 `--url`/`--method` 同步改，并在 `scripts/test/regression.test.mjs` 补用例。
 - 改报告步骤结构：`templates/response.html` 与 `scripts/lib/report.mjs` 的 `renderStep` 同步改，`<details>`/`<summary>` 成对；`{{STEPS}}` 占位符契约不变。
 - 改报告数据字段：`scripts/lib/report.mjs` 的 `buildReportData` 与 `scripts/lib/inspect.mjs` 的 `formatReportText` 同步改；`{{DATA}}` 占位符契约不变。
 - 改条件步骤：`scripts/lib/parser.mjs` 的 `parseBranch`/`parseConditions`/`validateBranches`、`scripts/lib/runner.mjs` 的 `evaluateBranch`/`runConditionStep`、`scripts/lib/report.mjs` 的 `renderConditions` 与 `buildReportData` 的 `kind`/`branch`/`conditionResult`/`skippedReason` 同步改；`examples/conditional-flow.md` 与回归用例覆盖 true/false/跳过。
@@ -536,6 +554,7 @@ node scripts/zapi.mjs set --json                       # 机器可读
 | 接口文档不存在 | 引用名相对 `apiPath` 解析；本地临时文档用 `> ./x.md` 相对流程文件 |
 | 引用接口文档的步骤不能再声明「url」 | url 只能来自文档；参数段可按参数名覆盖，`断言`/`前置操作`/`后置操作` 可叠加 |
 | 接口文档的二级标题必须依次为… | 11 段缺段/多段/顺序错；用 `new-doc` 重新生成骨架再填 |
+| 接口文档文件名不符合规范 | 按 `[接口描述]-[接口路径(/→-)]-[接口请求方式].md` 重命名（如 `添加用户-api-student-add-post.md`），并同步流程里的 `> 文件名.md` 引用 |
 | 「param 参数」与「请求体参数」不能同时使用 | 表单接口只写 `param 参数`，JSON 接口只写 `请求体参数` |
 | `GET 请求不能带请求体参数，请在 url 段首显式声明方法` | 运行期错误（退出码 1，`--check` 不拦）：在 url 段首显式声明 POST/PUT/PATCH，或删掉请求体参数；不要把 body 改成 query |
 | 用户说「xxx 没写入 param.json」 | 先按「排查：xxx 没写入 param.json」判断是脚本不回写还是流程写错，别直接改流程 |
@@ -566,6 +585,7 @@ node scripts/zapi.mjs set --json                       # 机器可读
 - [ ] `node scripts/zapi.mjs run examples/conditional-flow.md --check` 输出「条件步骤：2 个（条件分支引用 7 处）」。
 - [ ] `node --test scripts/test/regression.test.mjs` 全部通过。
 - [ ] `node scripts/zapi.mjs set autoTestPath "tests/api"` 写入配置；`set` 能列出 `apiPath`、`autoTestPath` 两项。
+- [ ] `new-doc "添加用户" --url /api/student/add --method POST` 在 `apiPath` 下生成 `添加用户-api-student-add-post.md`，`url` 段为 `POST {baseUrl}/api/student/add`。
 - [ ] 设置 `autoTestPath` 后 `new "1. 登录 POST /api/auth/login"` 在 `tests/api/` 下生成 `登录.md`；未设置时同样命令退出码 2 并提示先 `set autoTestPath`。
 - [ ] `run examples/user-flow.md --persist-params` 输出「公共参数已回写」并列出 `token`、`lastOrderId`；验证完把 `examples/params.json` 恢复原样。
 - [ ] 缺章节、缺接口、未定义变量、序号错误都能给出带行号的明确报错。
