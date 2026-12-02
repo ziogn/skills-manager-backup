@@ -2,7 +2,9 @@
   zapi 接口文档模板：一个文件只描述一个接口。
 
   - 存放位置由项目根目录 .zapi/config.json 的 apiPath 决定，例如 {"apiPath": "docs/apiCollects"}。
-  - 一级标题写接口描述，不需要与文件名同名。
+  - 文件名规范：[接口描述]-[接口路径(/→-)]-[接口请求方式].md，例如 添加用户-api-student-add-post.md。
+    用 new-doc "添加用户" --url /api/student/add --method POST 可直接按规范生成文件名并预填 url 段。
+  - 一级标题写接口描述，不需要与文件名完全相同。
   - 二级标题固定 11 个且顺序不能变：url、请求头参数、path 参数、query 参数、param 参数、请求体参数、响应体结构、响应体示例、断言、前置操作、后置操作。
   - 参数表表头固定：参数名 | 参数类型 | 是否必填 | 参数描述 | 参数示例；没有内容写「无」。
   - param 参数与请求体参数（JSON）互斥；编码由请求头参数里的 Content-Type 决定：application/x-www-form-urlencoded（默认）或 multipart/form-data。

@@ -12,7 +12,7 @@
 
 ### 1. 查询用户详情
 
-> user-detail.md
+> 查询用户详情-api-users-{id}-get.md
 
 #### 断言
 
@@ -25,7 +25,7 @@
 
 ### 2. 创建订单
 
-> order-create.md
+> 创建订单-api-orders-post.md
 
 #### 请求体参数
 
@@ -49,7 +49,7 @@
 
 ### 3. 表单回显
 
-> form-echo.md
+> 表单回显-api-form-echo-post.md
 
 #### param 参数
 
@@ -63,7 +63,7 @@
 
 ### 4. 上传头像
 
-> file-upload.md
+> 上传头像-api-upload-post.md
 
 #### 断言
 
