@@ -7,3 +7,6 @@ __pycache__/
 
 # Mnemon 本地记忆（USER.md / MEMORY.md / memories.json），不入公开备份
 .mnemon/
+
+# zapi 运行产物：每次 run 都会新增一份 HTML 报告，不入库
+zapi/examples/response/

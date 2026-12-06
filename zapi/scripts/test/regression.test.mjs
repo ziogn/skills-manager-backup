@@ -1830,3 +1830,206 @@ test("report 子命令输出大整数不丢精度", async () => {
   assert.doesNotMatch(text.stdout, /1234567890123456800/);
   await fs.rm(root, { recursive: true, force: true });
 });
+
+test("未知选项直接报错并给出最接近的候选", () => {
+  const result = spawnSync(process.execPath, [CLI, "run", "/tmp/does-not-matter.md", "--persit-params"], {
+    encoding: "utf8",
+  });
+  assert.equal(result.status, 2);
+  assert.match(result.stderr, /未知选项：--persit-params（是想写 --persist-params 吗？）/);
+});
+
+test("开关选项不接受 --key=value", () => {
+  const result = spawnSync(process.execPath, [CLI, "run", "/tmp/does-not-matter.md", "--json=1"], {
+    encoding: "utf8",
+  });
+  assert.equal(result.status, 2);
+  assert.match(result.stderr, /--json 是开关选项，不接受值/);
+});
+
+test("值选项支持 --key=value", () => {
+  const result = spawnSync(process.execPath, [CLI, "run", "/tmp/does-not-matter.md", "--timeout=5000"], {
+    encoding: "utf8",
+  });
+  // 文件不存在，但参数解析已经通过，说明 --timeout=5000 被正确识别
+  assert.equal(result.status, 2);
+  assert.doesNotMatch(result.stderr, /未知选项|需要一个值/);
+});
+
+test("子命令 --help 打印用法并退出 0", () => {
+  const result = spawnSync(process.execPath, [CLI, "run", "--help"], { encoding: "utf8" });
+  assert.equal(result.status, 0);
+  assert.match(result.stdout, /用法：/);
+});
+
+test("被跳过的步骤也能解析 {N.response...} 模板", async () => {
+  const root = await makeTempProject();
+  await fs.writeFile(path.join(root, "params.json"), JSON.stringify({ baseUrl: "http://127.0.0.1:1" }));
+  const flowPath = path.join(root, "skip-ref.md");
+  await fs.writeFile(
+    flowPath,
+    `# skip-ref
+
+## 公共参数声明
+
+> ./params.json
+
+## 前置条件
+
+无
+
+## 测试流程
+
+### 1. 查询用户
+
+#### url
+
+GET {baseUrl}/api/users/1
+
+#### 断言
+
+1. assert response.code == 200, ok
+
+### 2. 判断开关
+
+#### 条件
+
+1. steps[1].response.body.data.enabled == true
+
+### 3. 查询订单（被跳过）
+
+#### 所属条件分支
+2:true
+
+#### url
+
+GET {baseUrl}/api/orders/{1.response.body.data.id}
+
+#### 断言
+
+1. assert response.code == 200, ok
+`,
+  );
+  const result = await runTestFile(flowPath, {
+    cwd: root,
+    fetchImpl: async () =>
+      new Response('{"code":0,"data":{"id":42,"enabled":false}}', {
+        status: 200,
+        headers: { "content-type": "application/json" },
+      }),
+  });
+  assert.equal(result.steps[2].status, "skipped");
+  assert.equal(result.steps[2].url, "http://127.0.0.1:1/api/orders/42");
+  await fs.rm(root, { recursive: true, force: true });
+});
+
+test("--check 提示 {N.response...} 引用越界、前向引用与条件步骤", async () => {
+  const root = await makeTempProject();
+  await fs.writeFile(path.join(root, "params.json"), JSON.stringify({ baseUrl: "http://127.0.0.1:1" }));
+  const flowPath = path.join(root, "ref-flow.md");
+  await fs.writeFile(
+    flowPath,
+    `# ref-flow
+
+## 公共参数声明
+
+> ./params.json
+
+## 前置条件
+
+无
+
+## 测试流程
+
+### 1. 判断是否登录
+
+#### 条件
+
+1. response.code == 200
+
+### 2. 前向引用
+
+#### url
+
+GET {baseUrl}/api/users/{3.response.body.data.id}
+
+#### 断言
+
+1. assert response.code == 200, ok
+
+### 3. 引用条件步骤
+
+#### url
+
+GET {baseUrl}/api/users/{1.response.body.data.id}
+
+#### 断言
+
+1. assert response.code == 200, ok
+`,
+  );
+  const json = spawnSync(process.execPath, [CLI, "run", flowPath, "--check", "--json"], { encoding: "utf8" });
+  assert.equal(json.status, 0);
+  const parsed = JSON.parse(json.stdout);
+  assert.equal(parsed.warnings.length, 2);
+  assert.match(parsed.warnings[0].message, /第 3 步还没执行/);
+  assert.match(parsed.warnings[1].message, /第 1 步是条件步骤/);
+  const text = spawnSync(process.execPath, [CLI, "run", flowPath, "--check"], { encoding: "utf8" });
+  assert.match(text.stdout, /提示：引用了 \{3\.response\.body\.data\.id\}/);
+  await fs.rm(root, { recursive: true, force: true });
+});
+
+test("--check 的文档来源断言告警指向接口文档文件", async () => {
+  const root = await makeTempProject();
+  await fs.writeFile(path.join(root, "params.json"), JSON.stringify({ baseUrl: "http://127.0.0.1:1" }));
+  await fs.mkdir(path.join(root, ".zapi"), { recursive: true });
+  await fs.writeFile(
+    path.join(root, ".zapi", "config.json"),
+    JSON.stringify({ apiPath: "docs/apiCollects" }),
+  );
+  await fs.mkdir(path.join(root, "docs", "apiCollects"), { recursive: true });
+  await fs.writeFile(
+    path.join(root, "docs", "apiCollects", "user-detail.md"),
+    apiDocText()
+      .replace("GET {baseUrl}/api/users/{id}", "GET {baseUrl}/api/users/{9.response.body.data.id}")
+      .replace("1. assert response.code == 200, ok", "1. assert response.body.data.size == 3, 数量"),
+  );
+  const flowPath = path.join(root, "doc-flow.md");
+  await fs.writeFile(
+    flowPath,
+    `# doc-flow
+
+## 公共参数声明
+
+> ./params.json
+
+## 前置条件
+
+无
+
+## 测试流程
+
+### 1. 查询用户
+
+> user-detail.md
+
+#### 断言
+
+1. assert response.code == 200, ok
+`,
+  );
+  const json = spawnSync(process.execPath, [CLI, "run", flowPath, "--check", "--json"], {
+    cwd: root,
+    encoding: "utf8",
+  });
+  assert.equal(json.status, 0);
+  const parsed = JSON.parse(json.stdout);
+  assert.equal(parsed.warnings.length, 2);
+  for (const warning of parsed.warnings) {
+    assert.match(warning.file, /docs[\\/]apiCollects[\\/]user-detail\.md$/);
+    assert.doesNotMatch(warning.file, /doc-flow\.md$/);
+  }
+  assert.match(parsed.warnings[0].message, /\.size/);
+  assert.match(parsed.warnings[1].message, /第 9 步还没执行/);
+  await fs.rm(root, { recursive: true, force: true });
+});

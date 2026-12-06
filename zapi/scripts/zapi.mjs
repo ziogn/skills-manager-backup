@@ -48,6 +48,7 @@ const USAGE = `zapi — 把 Markdown 接口测试流程跑成 HTML 响应报告
   --assertions      report 展开全部断言（默认只展开失败项）
   --body            report 展开全部响应体（默认只展开失败步骤）
   --full            report 不截断响应体
+  -h, --help        打印本用法并退出 0（子命令后同样可用）
 
 退出码：0 成功；1 有步骤失败（report 读到失败报告同样返回 1）；2 用法/解析/配置错误`;
 
@@ -63,6 +64,7 @@ const BOOLEAN_FLAGS = new Set([
   "full",
 ]);
 const VALUE_FLAGS = new Set(["timeout", "keep", "file", "name", "url", "method"]);
+const ALL_FLAGS = new Set([...BOOLEAN_FLAGS, ...VALUE_FLAGS]);
 
 class UsageError extends Error {}
 
@@ -74,6 +76,10 @@ async function main(argv) {
   }
   if (command === "--version" || command === "-v") {
     console.log(VERSION);
+    return 0;
+  }
+  if (rest.includes("--help") || rest.includes("-h")) {
+    console.log(USAGE);
     return 0;
   }
   if (command === "new") return cmdNew(rest);
@@ -613,8 +619,17 @@ function parseArgs(args) {
       break;
     }
     if (arg.startsWith("--")) {
-      const [key, inline] = arg.slice(2).split("=");
+      const body = arg.slice(2);
+      const eq = body.indexOf("=");
+      const key = eq < 0 ? body : body.slice(0, eq);
+      const inline = eq < 0 ? undefined : body.slice(eq + 1);
+      if (!ALL_FLAGS.has(key)) {
+        throw new UsageError(`未知选项：--${key}${suggestFlag(key)}`);
+      }
       if (inline !== undefined) {
+        if (BOOLEAN_FLAGS.has(key)) {
+          throw new UsageError(`--${key} 是开关选项，不接受值（实际是 --${key}=${inline}）`);
+        }
         flags[key] = inline;
         continue;
       }
@@ -626,16 +641,24 @@ function parseArgs(args) {
       if (next !== undefined && !next.startsWith("--")) {
         flags[key] = next;
         i += 1;
-      } else if (VALUE_FLAGS.has(key)) {
-        throw new UsageError(`--${key} 需要一个值`);
       } else {
-        flags[key] = true;
+        throw new UsageError(`--${key} 需要一个值`);
       }
       continue;
     }
     positional.push(arg);
   }
   return { positional, flags };
+}
+
+/** 未知选项时给一个最接近的候选，避免把 --persist-params 拼错后静默失效。 */
+function suggestFlag(key) {
+  const candidates = [...ALL_FLAGS].filter((flag) => {
+    if (Math.abs(flag.length - key.length) > 3) return false;
+    return flag.startsWith(key.slice(0, 3)) || key.startsWith(flag.slice(0, 3));
+  });
+  if (candidates.length === 0) return "";
+  return `（是想写 --${candidates[0]} 吗？）`;
 }
 
 function formatDisplayTime(stamp) {

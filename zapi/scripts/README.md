@@ -86,6 +86,8 @@ node scripts/zapi.mjs report <path> [--file <报告>] [--assertions] [--body] [-
 
 退出码：`0` 成功；`1` 有步骤失败；`2` 用法/解析/配置错误。
 
+选项解析：未知选项直接报错（退出码 2）并给出最接近的候选（如 `--persit-params` → 提示 `--persist-params`）；开关选项不接受 `--key=value`；值选项支持 `--key=value` 与 `--key value`；任意子命令加 `--help` 打印用法并退出 0。
+
 ## 公共参数回写
 
 - 默认：`=> param.xxx` 只写本次运行的内存，跑完不落盘。
@@ -207,13 +209,14 @@ node --test scripts/test/regression.test.mjs
 - `report` 子命令用 `lib/inspect.mjs` 读取该数据；旧版本报告没有它时退回读 meta 标签，只给状态与汇总，并提示重新 `run`。
 - 改数据字段时同步 `lib/report.mjs` 的 `buildReportData` 与 `lib/inspect.mjs` 的 `formatReportText`；`{{DATA}}` 占位符契约不变。
 
-## 断言写法告警
+## 静态告警
 
-`--check` 会扫描断言表达式，命中 `LINT_RULES` 时输出「提示：…（文件:行）」，不阻断运行：
+`--check` 会扫描断言表达式与 `{N.response...}` 模板引用，命中时输出「提示：…（文件:行）」，不阻断运行（退出码仍为 0）：
 
 - `.size`：JSON 响应里没有该属性，断言可能恒真；数组请用 `.length`。
+- `{N.response...}`：N 越界、N 不小于当前步骤（前向引用），或 N 是条件步骤（没有响应）——这些只会在运行时才炸，静态阶段先提示。只检查会被 `resolveTemplate` 展开的 url 与五个参数段的示例值；断言/条件/操作按 JS 直接求值，不做模板替换，因此不参与该检查。
 
-告警按「文件:行:表达式」去重，`--json` 下在 `warnings` 数组里。新增规则时在 `lib/runner.mjs` 的 `LINT_RULES` 里加 `{ pattern, message }`。
+告警按「文件:行:表达式」去重，`--json` 下在 `warnings` 数组里。新增断言规则时在 `lib/runner.mjs` 的 `LINT_RULES` 里加 `{ pattern, message }`；引用检查在 `lintStepRefs`。
 
 ## 扩展
 

@@ -77,7 +77,7 @@ async function runSteps(steps, ctx, sectionLabel) {
   for (const step of steps) {
     const branch = evaluateBranch(step, conditions);
     if (!branch.run) {
-      results.push(makeSkippedResult(step, sectionLabel, branch.reason, ctx));
+      results.push(makeSkippedResult(step, sectionLabel, branch.reason, { ...ctx, stepMap }));
       continue;
     }
     const result =
@@ -130,7 +130,7 @@ function makeSkippedResult(step, sectionLabel, reason, ctx) {
   let url = step.kind === "interface" ? step.url.raw : null;
   if (step.kind === "interface") {
     try {
-      const scope = { param: ctx.params, steps: ctx.stepMap, pathParams: {} };
+      const scope = { param: ctx.params, steps: ctx.stepMap || new Map(), pathParams: {} };
       const pathValues = {};
       for (const row of step.pathParams) {
         pathValues[row.name] = resolveRow(row, scope, "path 参数");
@@ -867,7 +867,8 @@ function lintSteps(steps, absPath, ctx) {
         const expr = (item.statement && item.statement.expr) || item.text || "";
         for (const rule of LINT_RULES) {
           if (!rule.pattern.test(expr)) continue;
-          const file = item.origin === "doc" && step.docRef ? step.docRef.file : absPath;
+          // 文档来源的断言/条件要指到文档文件，行号才是文档里的行号。
+          const file = item.origin === "doc" && step.doc ? step.doc.path : absPath;
           addWarning(ctx, {
             file,
             line: item.line,
@@ -876,6 +877,56 @@ function lintSteps(steps, absPath, ctx) {
             message: rule.message(expr).replace(/^断言/, label),
           });
         }
+      }
+    }
+  }
+}
+
+/**
+ * 步骤里会被 resolveTemplate 展开的文本：url 与五个参数段的示例值。
+ * 断言/条件/操作按 JS 直接求值，不做模板替换，所以不参与引用检查。
+ */
+function stepRefSources(step) {
+  const sources = [];
+  // 引用接口文档的步骤，url 来自文档，行号也是文档里的行号。
+  if (step.url) sources.push({ text: step.url.raw, line: step.url.line, file: step.doc ? step.doc.path : null });
+  for (const key of ["headers", "pathParams", "query", "form", "body"]) {
+    for (const row of step[key] || []) {
+      if (!row.example) continue;
+      sources.push({ text: row.example, line: row.line, file: row.file || null });
+    }
+  }
+  return sources;
+}
+
+const STEP_REF_RE = /\{(\d+)\.([^{}]*)\}/g;
+
+/** 静态检查 {N.response...} 引用：越界、前向引用、指向条件步骤都只会在运行时才炸。 */
+function lintStepRefs(steps, absPath, ctx) {
+  const byNumber = new Map(steps.map((step) => [step.number, step]));
+  for (const step of steps) {
+    for (const source of stepRefSources(step)) {
+      STEP_REF_RE.lastIndex = 0;
+      let match;
+      while ((match = STEP_REF_RE.exec(source.text)) !== null) {
+        const target = Number(match[1]);
+        const ref = match[0];
+        let message = null;
+        if (target >= step.number) {
+          message = `引用了 ${ref}：第 ${target} 步还没执行，运行时拿不到响应（只能引用本步骤之前的步骤）`;
+        } else if (!byNumber.has(target)) {
+          message = `引用了 ${ref}：本流程没有第 ${target} 步`;
+        } else if (byNumber.get(target).kind === "condition") {
+          message = `引用了 ${ref}：第 ${target} 步是条件步骤，没有响应`;
+        }
+        if (!message) continue;
+        addWarning(ctx, {
+          file: source.file || absPath,
+          line: source.line,
+          step: `${step.number}. ${step.name}`,
+          expr: ref,
+          message,
+        });
       }
     }
   }
@@ -923,7 +974,10 @@ export async function checkTestText(text, absPath, ctx = { stack: [] }) {
       (sum, step) => sum + (step.overridesInfo ? step.overridesInfo.total : 0),
       0,
     );
-    lintSteps([...preSteps, ...steps], absPath, ctx);
+    lintSteps(preSteps, absPath, ctx);
+    lintSteps(steps, absPath, ctx);
+    lintStepRefs(preSteps, absPath, ctx);
+    lintStepRefs(steps, absPath, ctx);
     return { ast, absPath, paramsPath, docs, uploads, overrides, warnings: ctx.warnings || [] };
   } finally {
     ctx.stack.pop();
