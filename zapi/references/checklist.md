@@ -9,7 +9,8 @@
 - [ ] `node scripts/zapi.mjs run examples/api-flow.md` 退出码 0（4 个测试流程步骤全过，含前置流程共 5/5），报告里步骤标题带「文档：<接口描述>」，被覆盖的步骤带「覆盖 N 项」，断言/操作带「文档」「流程」来源徽标。
 - [ ] `examples/response/` 下生成 `user-flow-{yyyyMMddHHmmss}.html`。
 - [ ] 报告包含流程标题、请求参数、响应头、响应体。
-- [ ] 报告里每个步骤是 `<details class="step">`，点击标题可展开/收起；失败步骤默认展开；「全部展开/全部收起」可用。
+- [ ] 报告左侧侧边栏按「前置流程 / 前置条件 / 测试流程」分组列出全部步骤；点击任一步，右侧只显示该步骤详情，地址栏变为 `#step-N`，当前项高亮。
+- [ ] 报告默认选中第一个失败步骤（全部通过时选第 1 步）；侧边栏搜索框能按名称过滤并隐藏空分组；窄屏下侧边栏收成抽屉；打印时隐藏侧边栏并显示全部步骤。
 - [ ] `results examples/user-flow.md` 能列出该报告；`results examples/user-flow.md --prune` 只保留最新一份。
 - [ ] `report examples/user-flow.md` 输出 5 个步骤与「断言：14/14 通过」，退出码 0。
 

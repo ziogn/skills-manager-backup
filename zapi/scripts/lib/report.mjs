@@ -41,6 +41,7 @@ export async function renderReport({ flow, steps, summary, generatedAt = new Dat
       }`,
     ),
     SUMMARY: renderSummary(summary),
+    SIDEBAR: renderSidebar(flow, steps, summary),
     STEPS: steps.map((step, index) => renderStep(step, index)).join("\n"),
     DATA: serializeData(buildReportData({ flow, steps, summary, generatedAt })),
     VERSION,
@@ -181,6 +182,76 @@ function renderSummary(summary) {
         )}</span><span class="stat-label">${esc(item.label)}</span></div>`,
     )
     .join("")}</section>`;
+}
+
+/**
+ * 侧边栏：按章节分组列出全部步骤，点击后由模板脚本在右侧详情区展示对应步骤。
+ * 没有 JS 时退化成锚点目录，步骤仍然全部可见。
+ */
+function renderSidebar(flow, steps, summary) {
+  const groups = new Map();
+  steps.forEach((step, index) => {
+    const section = step.section || "测试流程";
+    if (!groups.has(section)) groups.set(section, []);
+    groups.get(section).push({ step, index });
+  });
+  const chips = [
+    `<span class="chip chip--pass"><b>${esc(summary.passed)}</b> 通过</span>`,
+    `<span class="chip chip--fail"><b>${esc(summary.failed)}</b> 失败</span>`,
+  ];
+  if (summary.skipped > 0) {
+    chips.push(`<span class="chip chip--skip"><b>${esc(summary.skipped)}</b> 跳过</span>`);
+  }
+  const groupsHtml = [...groups.entries()]
+    .map(
+      ([section, items]) => `<section class="nav-group" data-nav-group>
+      <h2 class="nav-group-title"><span>${esc(section)}</span><span class="nav-group-count">${items.length}</span></h2>
+      <ul class="nav-list">${items.map(({ step, index }) => renderNavItem(step, index)).join("")}</ul>
+    </section>`,
+    )
+    .join("");
+  const fileName = path.basename(flow.absPath || "");
+  return `<aside class="sidebar" id="zapi-sidebar" data-sidebar>
+  <div class="sidebar-head">
+    <p class="sidebar-eyebrow"><span>测试步骤</span><span>${steps.length} 个</span></p>
+    <p class="sidebar-flow" title="${esc(flow.ast.title)}">${esc(flow.ast.title)}</p>
+    <div class="sidebar-counts">${chips.join("")}</div>
+    <label class="sidebar-filter"><input type="search" data-step-filter placeholder="筛选步骤名称…" aria-label="筛选测试步骤" autocomplete="off"></label>
+  </div>
+  <nav class="sidebar-nav" aria-label="测试步骤" data-step-nav>
+    ${groupsHtml}
+    <p class="nav-empty" data-nav-empty hidden>没有匹配的步骤</p>
+  </nav>
+  <div class="sidebar-foot" title="${esc(fileName)}">${esc(fileName)} · zapi ${esc(VERSION)}</div>
+</aside>`;
+}
+
+function renderNavItem(step, index) {
+  const status = step.status === "passed" ? "passed" : step.status === "skipped" ? "skipped" : "failed";
+  const statusLabel = status === "passed" ? "通过" : status === "skipped" ? "跳过" : "失败";
+  const method = step.kind === "condition" ? null : (step.method || "GET").toUpperCase();
+  const meta = [];
+  if (method) {
+    meta.push(`<span class="method method--${method.toLowerCase()}">${esc(method)}</span>`);
+    meta.push(`<span class="nav-duration">${esc(step.durationMs)} ms</span>`);
+  } else {
+    meta.push('<span class="nav-kind">条件步骤</span>');
+    if (step.conditionResult === true) {
+      meta.push('<span class="nav-flag nav-flag--true">true</span>');
+    } else if (step.conditionResult === false) {
+      meta.push('<span class="nav-flag nav-flag--false">false</span>');
+    }
+  }
+  const search = [step.section, step.number, step.name, method || "条件", statusLabel]
+    .filter(Boolean)
+    .join(" ");
+  return `<li class="nav-entry">
+      <a class="nav-item nav-item--${status}" href="#step-${index + 1}" data-step-link data-step-index="${index}" data-search="${esc(search)}" title="${esc(step.name)} · ${statusLabel}">
+        <span class="nav-dot" aria-hidden="true"></span>
+        <span class="nav-main"><span class="nav-title"><span class="nav-no">${esc(step.number)}.</span> ${esc(step.name)}</span><span class="nav-sub">${meta.join("")}</span></span>
+        <span class="sr-only">${statusLabel}</span>
+      </a>
+    </li>`;
 }
 
 function renderStep(step, index) {

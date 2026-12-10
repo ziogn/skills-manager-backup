@@ -1439,6 +1439,15 @@ test("报告渲染条件步骤、分支与跳过", async () => {
   assert.match(html, /condition-ref--false/);
   assert.match(html, /branch-ref/);
   assert.match(html, /条件步骤 2 结果为 false/);
+  // 侧边栏：三个步骤各一个锚点条目，条件步骤与跳过步骤带对应标记。
+  assert.match(html, /<aside class="sidebar" id="zapi-sidebar" data-sidebar>/);
+  assert.equal((html.match(/data-step-index="/g) || []).length, 3);
+  assert.match(html, /href="#step-2" data-step-link data-step-index="1"/);
+  assert.match(html, /nav-item nav-item--skipped/);
+  assert.match(html, /nav-kind">条件步骤/);
+  assert.match(html, /nav-flag nav-flag--false/);
+  assert.match(html, /data-step-filter/);
+  assert.match(html, /data-nav-group/);
   const match = /<script type="application\/json" id="zapi-data">([\s\S]*?)<\/script>/.exec(html);
   assert.ok(match, "报告应包含内嵌数据");
   const data = JSON.parse(match[1]);
@@ -1448,6 +1457,39 @@ test("报告渲染条件步骤、分支与跳过", async () => {
   assert.equal(data.steps[1].conditions[0].passed, false);
   assert.deepEqual(data.steps[2].branch, [{ number: 2, expected: true }]);
   assert.equal(data.steps[2].skippedReason, "条件步骤 2 结果为 false，本步骤要求 true");
+});
+
+test("模板不写 {{SIDEBAR}} 时仍按旧布局渲染步骤", async () => {
+  const templatePath = fileURLToPath(new URL("../../templates/response.html", import.meta.url));
+  const template = (await fs.readFile(templatePath, "utf8")).replaceAll("{{SIDEBAR}}", "");
+  const root = await fs.mkdtemp(path.join(os.tmpdir(), "zapi-sidebar-"));
+  const customTemplate = path.join(root, "response.html");
+  await fs.writeFile(customTemplate, template, "utf8");
+  const html = await renderReport({
+    flow: { ast: { title: "旧模板" }, absPath: "/tmp/legacy-flow.md" },
+    steps: [
+      {
+        section: "测试流程",
+        number: 1,
+        name: "查询",
+        kind: "interface",
+        status: "passed",
+        method: "GET",
+        url: "http://127.0.0.1:1/api/x",
+        durationMs: 1,
+        request: { method: "GET", url: "http://127.0.0.1:1/api/x", headers: {}, path: {}, query: {}, body: null },
+        response: { code: 200, statusText: "OK", durationMs: 1, headers: {}, body: { code: 0 } },
+        assertions: [],
+        preOps: [],
+        postOps: [],
+      },
+    ],
+    summary: { total: 1, passed: 1, failed: 0, durationMs: 1 },
+    templatePath: customTemplate,
+  });
+  assert.doesNotMatch(html, /id="zapi-sidebar"/);
+  assert.match(html, /<details class="step step--passed" id="step-1">/);
+  await fs.rm(root, { recursive: true, force: true });
 });
 
 test("--check 统计条件步骤与条件分支引用", async () => {

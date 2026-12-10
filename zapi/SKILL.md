@@ -5,7 +5,7 @@ description: 把 Markdown 写的接口测试流程解析并执行成可归档的
 
 # zapi：Markdown 接口测试 → HTML 响应报告
 
-把一份按固定章节写的 Markdown 测试流程解析成真实 HTTP 请求，按顺序跑完前置条件与测试步骤，把每一步的请求参数、响应头、响应体、断言结果渲染成可直接归档的 HTML；报告里的每个步骤可展开/收起，失败步骤默认展开，便于快速定位。
+把一份按固定章节写的 Markdown 测试流程解析成真实 HTTP 请求，按顺序跑完前置条件与测试步骤，把每一步的请求参数、响应头、响应体、断言结果渲染成可直接归档的 HTML；报告采用左侧步骤列表 + 右侧详情的主从布局，点击左侧任意步骤即可查看该步骤的请求、响应与断言，默认选中第一个失败步骤。
 
 ## 何时使用
 
@@ -15,7 +15,7 @@ description: 把 Markdown 写的接口测试流程解析并执行成可归档的
 - 用户要求把登录 token 等后置赋值写进 `param.json`，供下次运行或其他工具复用。
 - 用户要求把接口规格沉淀成可复用的接口文档，让多个测试流程引用同一份接口定义。
 - 用户要求按前一步的结果走不同分支（如开关开启才查详情），或要求某些步骤「不满足条件就跳过」。
-- 用户要求改 HTML 报告模板，让步骤可折叠、快速浏览定位。
+- 用户要求改 HTML 报告模板，让步骤在侧边栏里快速浏览定位。
 
 不适用：压测、并发编排、UI 测试、需要内置鉴权或重试策略的场景。
 
@@ -82,7 +82,7 @@ zapi/
 │   ├── package.json           # 依赖声明（无第三方依赖）
 │   └── README.md              # 脚本细节、模板占位符、扩展说明
 ├── templates/
-│   ├── response.html          # HTML 响应报告模板（步骤折叠样式与工具栏）
+│   ├── response.html          # HTML 响应报告模板（左侧步骤侧边栏 + 右侧详情）
 │   ├── test-flow.md           # Markdown 测试流程模板
 │   └── api-doc.md             # 单接口文档模板（11 段）
 └── examples/
@@ -396,13 +396,14 @@ GET {baseUrl}/api/users/{userId}
   - 文档不存在：`接口文档不存在：<abs>（引用自 <file> 第 N 行）`
   - 文档结构错误：`接口文档的二级标题必须依次为「…」` / `接口文档的二级标题顺序错误：第 N 个应为「…」`
 
-## HTML 报告：步骤可展开/收起
+## HTML 报告：侧边栏步骤列表 + 详情
 
-- 每个步骤渲染成 `<details class="step step--passed|failed|skipped" id="step-N">`，标题行是 `<summary class="step-header">`：状态徽标、`章节 序号. 名称`、方法、URL、耗时；条件步骤显示「条件步骤」与「条件成立/不成立」，带分支的步骤显示「分支 2:true」，跳过步骤显示「跳过」徽标与原因。点击标题行展开/收起。
-- 通过步骤默认收起，失败步骤带 `open` 默认展开；顶部工具栏有「全部展开 / 全部收起」，打印前自动全部展开、打印后恢复。
-- 改样式只改 `templates/response.html`（`.step`、`.step-header`、`.toolbar` 与末尾脚本）；改步骤结构要同步 `scripts/lib/report.mjs` 的 `renderStep`，`<details>` 与 `<summary>` 必须成对，`{{STEPS}}` 占位符契约不变。
+- 每个步骤渲染成 `<details class="step step--passed|failed|skipped" id="step-N">`，标题行是 `<summary class="step-header">`：状态徽标、`章节 序号. 名称`、方法、URL、耗时；条件步骤显示「条件步骤」与「条件成立/不成立」，带分支的步骤显示「分支 2:true」，跳过步骤显示「跳过」徽标与原因。
+- 报告是左侧栏 + 右详情的主从布局：`{{SIDEBAR}}` 按「前置流程 / 前置条件 / 测试流程」分组列出全部步骤，点击某一步，右侧只显示该步骤的详情；当前步骤高亮并同步写入地址栏 `#step-N`，可直接分享或刷新定位。默认选中第一个失败步骤，全部通过时选中第 1 步。
+- 侧边栏顶部有状态统计与搜索框（按步骤名称/方法过滤），步骤间可用上下方向键移动；窄屏（≤860px）时侧边栏收成抽屉，由左上角按钮打开。打印时隐藏侧边栏并展开全部步骤。
+- 改样式只改 `templates/response.html`（`.sidebar`、`.nav-item`、`.step`、`.step-header` 与末尾脚本）；改步骤结构要同步 `scripts/lib/report.mjs` 的 `renderStep`，改侧边栏要同步 `renderSidebar`/`renderNavItem`。`<details>` 与 `<summary>` 必须成对，`{{STEPS}}` 占位符契约不变；`{{SIDEBAR}}` 是可选占位符，旧自定义模板不写也能渲染。
 - 报告末尾内嵌一份结构化数据：`<script type="application/json" id="zapi-data">{{DATA}}</script>`，由 `report` 子命令读取；改报告字段时同步 `scripts/lib/report.mjs` 的 `buildReportData` 与 `scripts/lib/inspect.mjs`。`{{DATA}}` 占位符契约不变，旧报告没有它时 `report` 退回读 meta 标签并提示重新 run。
-- 验证：跑 `examples/user-flow.md` 后打开报告，5 个步骤都能折叠；故意让一步失败，该步骤默认展开；`report examples/user-flow.md` 能列出断言通过数。
+- 验证：跑 `examples/user-flow.md` 后打开报告，左侧列出 5 个步骤、点击任一步右侧详情随之切换；故意让一步失败，报告默认选中该失败步骤；`report examples/user-flow.md` 能列出断言通过数。
 
 ## 脚本用法
 
@@ -433,7 +434,7 @@ node scripts/zapi.mjs report <path> [--file <报告>] [--assertions] [--body] [-
 - **不自动重试**：失败就是失败，不重发请求。
 - **顺序执行**：前置条件 → 测试流程，严格按序号；某步失败后继续执行后续步骤，便于一次看到全部问题。
 - **条件分支**：步骤执行前先检查「所属条件分支」，任一引用不满足即跳过（不发请求、不执行断言）；条件步骤本身通过后，其结果才可供后续分支引用。
-- **跳过不算失败**：退出码仍按失败步骤数决定；汇总里单列「跳过 N」，报告里跳过步骤默认收起。
+- **跳过不算失败**：退出码仍按失败步骤数决定；汇总里单列「跳过 N」，报告侧边栏用灰色状态点标记跳过步骤。
 - **后置操作在断言失败后仍执行**：请求失败或前置操作失败时不会执行；断言失败后仍会执行，所以 token 可能已写入 `param`，但该步骤仍是失败状态。
 - **方法推断**：url 段首没写方法时，有请求体 → POST，否则 GET；报告里标「推断」。
 - **GET/HEAD 不能带请求体**：运行期报错并终止该步骤，退出码 1；`--check` 不拦。
@@ -447,7 +448,7 @@ node scripts/zapi.mjs report <path> [--file <报告>] [--assertions] [--body] [-
 - 文件名：`{测试文件名}-{yyyyMMddHHmmss}.html`，例如 `user-flow-20261109033212.html`。
 - 每次 `run` 都会新增一份报告；同一秒内重复运行会追加 `-2`、`-3` 后缀，不覆盖历史结果。
 - 删公共参数、改流程、复跑验证都会多出一份报告：跑完用 `results <path> --prune` 只留最新一份，或 `--keep N` 保留多份。
-- 报告里的步骤默认折叠（失败步骤展开），顶部可一键全部展开/收起；打印时自动展开。
+- 报告为侧边栏主从布局：左侧按章节列出全部步骤，右侧只展示选中的那一步，默认选中第一个失败步骤；打印时展开全部步骤。
 - 报告末尾内嵌 `<script type="application/json" id="zapi-data">` 结构化数据，`report` 子命令直接读它；HTML 样式改动不影响读取。
 - HTML 模板：`templates/response.html`，渲染流程标题、每个接口的请求参数、响应头、响应体、断言与前置/后置操作结果。模板占位符见 `scripts/README.md`。
 
@@ -457,7 +458,7 @@ node scripts/zapi.mjs report <path> [--file <报告>] [--assertions] [--body] [-
 - 改完同步：`SKILL.md` 的命令速查、`references/cli.md` 的命令详解、`scripts/README.md` 的命令表与模块表。
 - 改配置项（`apiPath`/`autoTestPath`）：`scripts/lib/config.mjs` 的 `CONFIG_KEYS`、`CONFIG_KEY_HINTS` 与 `scripts/zapi.mjs` 的 `cmdSet` 同步改，并在 `scripts/test/regression.test.mjs` 补用例。
 - 改接口文档命名规范：`scripts/lib/scaffold.mjs` 的 `apiDocFileName` 与 `new-doc` 的 `--url`/`--method` 同步改，并在 `scripts/test/regression.test.mjs` 补用例。
-- 改报告步骤结构：`templates/response.html` 与 `scripts/lib/report.mjs` 的 `renderStep` 同步改，`<details>`/`<summary>` 成对；`{{STEPS}}` 占位符契约不变。
+- 改报告步骤结构：`templates/response.html` 与 `scripts/lib/report.mjs` 的 `renderStep` 同步改，`<details>`/`<summary>` 成对；`{{STEPS}}` 占位符契约不变。改侧边栏同步 `renderSidebar`/`renderNavItem` 与 `{{SIDEBAR}}`（可选占位符）。
 - 改报告数据字段：`scripts/lib/report.mjs` 的 `buildReportData` 与 `scripts/lib/inspect.mjs` 的 `formatReportText` 同步改；`{{DATA}}` 占位符契约不变。
 - 改条件步骤：`scripts/lib/parser.mjs` 的 `parseBranch`/`parseConditions`/`validateBranches`、`scripts/lib/runner.mjs` 的 `evaluateBranch`/`runConditionStep`、`scripts/lib/report.mjs` 的 `renderConditions` 与 `buildReportData` 的 `kind`/`branch`/`conditionResult`/`skippedReason` 同步改；`examples/conditional-flow.md` 与回归用例覆盖 true/false/跳过。
 - 改静态告警：`scripts/lib/runner.mjs` 的 `LINT_RULES`（断言写法）与 `lintStepRefs`（`{N.response...}` 引用），同步 `references/troubleshooting.md` 的对应行。

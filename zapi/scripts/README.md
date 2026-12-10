@@ -168,7 +168,7 @@ node --test scripts/test/regression.test.mjs
 
 ## HTML 模板占位符
 
-`templates/response.html` 必须包含以下占位符，缺一个都会报错：
+`templates/response.html` 必须包含以下占位符，缺一个都会报错；`{{SIDEBAR}}` 是可选占位符，旧自定义模板不写也能正常渲染：
 
 | 占位符 | 内容 |
 | - | - |
@@ -179,7 +179,8 @@ node --test scripts/test/regression.test.mjs
 | `{{STATUS_LABEL}}` | `全部通过` / `存在失败` |
 | `{{SUMMARY_TEXT}}` | 例如 `5/5 通过` |
 | `{{SUMMARY}}` | 统计卡片 HTML |
-| `{{STEPS}}` | 每个接口步骤的 HTML（`<details class="step">`，可折叠） |
+| `{{SIDEBAR}}` | 可选：左侧步骤侧边栏 HTML（分组、状态、搜索框、`#step-N` 链接）；不写则不渲染侧边栏 |
+| `{{STEPS}}` | 每个接口步骤的详情 HTML（`<details class="step">`，由侧边栏选中展示） |
 | `{{DATA}}` | 内嵌结构化数据（`<script type="application/json" id="zapi-data">`），供 `report` 读取 |
 | `{{VERSION}}` | 脚本版本 |
 
@@ -196,10 +197,12 @@ node --test scripts/test/regression.test.mjs
 
 `api-doc.md` 的 11 个二级标题是解析契约，改模板时不要增删或调序；`new-doc` 生成后会立即用 `parseApiDoc` 自校验。
 
-## 报告里的步骤折叠
+## 报告里的侧边栏与步骤详情
 
-- `lib/report.mjs` 的 `renderStep` 输出 `<details class="step step--passed|failed|skipped" id="step-N">`，标题行是 `<summary class="step-header">`；失败步骤带 `open` 默认展开，通过步骤默认收起，跳过步骤只显示原因、不渲染请求/响应。
-- `templates/response.html` 提供「全部展开 / 全部收起」按钮、折叠箭头样式与打印前自动展开；改步骤结构时两处要同步，`<details>` 与 `<summary>` 必须成对，`{{STEPS}}` 占位符契约不变。
+- `lib/report.mjs` 的 `renderSidebar` 输出 `<aside class="sidebar" data-sidebar>`：按 `section` 分组列出全部步骤，每项是 `<a class="nav-item" href="#step-N" data-step-link data-step-index="N-1">`，带状态圆点、方法、耗时；跳过/条件步骤另有标记；顶部有通过/失败/跳过统计与 `data-step-filter` 搜索框。`renderNavItem` 负责单个条目。
+- `renderStep` 仍输出 `<details class="step step--passed|failed|skipped" id="step-N">`，标题行是 `<summary class="step-header">`；失败步骤带 `open`，跳过步骤只显示原因、不渲染请求/响应。
+- `templates/response.html` 的内联脚本把报告变成主从布局：只显示 `[data-step-link]` 选中的步骤，切换时写 `#step-N` 并更新 `aria-current`；默认选中第一个 `.step--failed`，没有失败则选第一步；支持搜索过滤、方向键移动、窄屏抽屉与打印展开。
+- `{{SIDEBAR}}` 是可选占位符：模板不写它时侧边栏不渲染，仍按旧方式显示全部步骤；`{{STEPS}}` 占位符契约不变。改步骤结构时 `renderStep` 与模板两处同步，`<details>` 与 `<summary>` 必须成对；改侧边栏时 `renderSidebar`/`renderNavItem` 与模板里的 `.sidebar`/`.nav-item` 样式同步。
 
 ## 报告内嵌数据与 report
 
