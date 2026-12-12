@@ -1,4 +1,4 @@
-# Skills Manager 备份库
+# ziogn-skills · Skills Manager 备份库
 
 作者用 [Skills Manager](https://github.com/xingkongliang/skills-manager) 管理的 AI Agent 技能库的 Git 备份，共 **4 个 skill**。每个 skill 都是一个含 `SKILL.md` 的独立目录，可以整目录复制给 Claude Code、Codex、Copilot 等 Agent 使用。
 
@@ -80,8 +80,8 @@
 skill 就是普通目录，把整个目录放进 Agent 的 skills 目录即可；目录名建议与 `SKILL.md` 里的 `name` 保持一致。
 
 ```bash
-git clone https://github.com/ziogn/skills-manager-backup.git
-cd skills-manager-backup
+git clone https://github.com/ziogn/ziogn-skills.git
+cd ziogn-skills
 
 # 例：Claude Code 的用户级技能目录
 mkdir -p ~/.claude/skills
@@ -112,7 +112,7 @@ cp -r zapi your-repo/.claude/skills/zapi
 
 ```bash
 # 先试到一个空目录，确认不会覆盖本机已有技能
-skills-manager-cli --skills-root /tmp/sm-test git clone https://github.com/ziogn/skills-manager-backup.git
+skills-manager-cli --skills-root /tmp/sm-test git clone https://github.com/ziogn/ziogn-skills.git
 
 # 正式恢复时用默认技能库；git versions 列出可用快照 tag
 skills-manager-cli git versions
