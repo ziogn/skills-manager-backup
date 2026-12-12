@@ -51,7 +51,7 @@
 
 ### zapi — Markdown 接口测试 → HTML 响应报告
 
-入口：[SKILL.md](zapi/SKILL.md) · 脚本细节：[scripts/README.md](zapi/scripts/README.md) · 命令详解：[references/cli.md](zapi/references/cli.md)
+入口：[SKILL.md](zapi/SKILL.md) · 上手说明：[README.md](zapi/README.md) · 脚本细节：[scripts/README.md](zapi/scripts/README.md) · 命令详解：[references/cli.md](zapi/references/cli.md)
 
 写一份按固定章节组织的 Markdown 流程（公共参数 / 前置条件 / 测试流程），每步声明 url、请求头、参数、断言与前后置操作；`run` 真实发请求，`report` 直接读断言明细，同时生成左侧步骤列表 + 右侧详情的主从式 HTML 报告（默认选中第一个失败步骤）。
 
@@ -161,6 +161,7 @@ node --test scripts/test/regression.test.mjs
 │   └── SKILL.md
 ├── zapi/                       # skill：Markdown 接口测试 → HTML 报告
 │   ├── SKILL.md
+│   ├── README.md               # 面向使用者的上手说明
 │   ├── .zapi/config.json       # 接口文档目录等项目配置
 │   ├── scripts/                # CLI、lib/ 与 test/
 │   ├── templates/              # 流程、接口文档、HTML 报告模板
