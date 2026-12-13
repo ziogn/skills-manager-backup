@@ -1,6 +1,8 @@
 # ziogn-skills · Skills Manager 备份库
 
-作者用 [Skills Manager](https://github.com/xingkongliang/skills-manager) 管理的 AI Agent 技能库的 Git 备份，共 **4 个 skill**。每个 skill 都是一个含 `SKILL.md` 的独立目录，可以整目录复制给 Claude Code、Codex、Copilot 等 Agent 使用。
+作者用 [Skills Manager](https://github.com/xingkongliang/skills-manager) 管理的 AI Agent 技能库的 Git 备份，共 **4 个 skill**。每个 skill 都是一个含 `SKILL.md` 的独立目录，可以整目录复制给 Agent 使用。
+
+> **优先适配 DeepSeek Harness（DSH）**：加载方式、目录约定与触发描述都以 DSH 为第一目标；Claude Code、Codex、Copilot 等其它 Agent 共用同一份内容，详见「[优先适配 DSH](#优先适配-dsh)」。
 
 > 只是路过？直接看「[收录的 Skill](#收录的-skill)」，再按「[三分钟上手](#三分钟上手)」挑一个 `cp -r` 走即可；`zapi/` 还能当场跑通示例。
 
@@ -8,8 +10,28 @@
 
 - **备份对象**：Skills Manager 的中央技能库（`~/.skills-manager/skills`），以及它的元数据（skill id、来源、标签、预设）。
 - **备份方式**：Skills Manager 的 Git 备份。历史里既有自动生成的 `auto backup` 提交，也有带具体说明的人工提交；快照 tag 形如 `sm-v-20261119-190341-659cf14`。
-- **来源库现状**：4 个 skill、1 个预设（Default）。作者本机把它们部署到了 7 个 Agent，但**部署关系不随备份提交**——克隆下来只有技能内容本身。
+- **来源库现状**：4 个 skill、1 个预设（Default）。作者本机把它们部署到了 7 个 Agent（含 DSH），但**部署关系不随备份提交**——克隆下来只有技能内容本身。
 - **边界**：不是可安装的 npm 包，没有服务端、构建脚本或 CI。除 `zapi/` 外，其余都是纯 Markdown 资料。
+
+## 优先适配 DSH
+
+本仓库的 skill 以 **DeepSeek Harness（DSH）** 为第一适配目标：skill 的目录、frontmatter 与触发描述先按 DSH 的规范维护，加载问题也先在 DSH 上复现和验证。其它 Agent 复用同一份 `SKILL.md`，不单独维护分支。
+
+在 DSH 里，一个 skill 就是一个含 `SKILL.md` 的目录：frontmatter 的 `name` 是它在 DSH 里的名字，`description` 决定它何时被 `skill` 工具加载。
+
+| 位置 | 路径 | Skills Manager 的 Agent 键 |
+| --- | --- | --- |
+| 用户级（所有 DSH 会话） | `~/.dsh/skills/<skill>/` | `deepseek_harness` |
+| 项目级（单个仓库） | `<repo>/.dsh/skills/<skill>/` | 同上（`projects deploy`） |
+
+DSH 也读多 Agent 共享的 `~/.agents/skills` 与 `<repo>/.agents/skills`，但同名时 `.dsh` 的 skill 优先。
+
+要点：
+
+- **开箱即用**：不需要构建、打包或格式转换。目录复制到位后 DSH 会自己发现（它监听技能目录），skill 随即出现在可用列表里。
+- **以 frontmatter 为准**：DSH 按 `SKILL.md` 的 `name` 识别 skill，目录名不必相同（作者本机的 `~/.dsh/skills/fuioupay-pay-skill-main/` 在 DSH 里就是 `fuioupay-pay-skill`）；仍建议保持一致，方便其它 Agent。
+- **描述决定触发**：`description` 写清「什么时候用」，DSH 才会在该场景加载它。本仓库 4 个 skill 的描述都按这个原则写。
+- **优先验证**：改了 skill 先在 DSH 里确认加载（必要时新开会话，问一句「你有哪些 skills」），再回归其它 Agent。
 
 ## 收录的 Skill
 
@@ -75,14 +97,26 @@
 
 ## 三分钟上手
 
-### 方式一：直接复制给任意 Agent（游客推荐）
+### 方式一：直接复制给 DSH（推荐）
 
-skill 就是普通目录，把整个目录放进 Agent 的 skills 目录即可；目录名建议与 `SKILL.md` 里的 `name` 保持一致。
+skill 就是普通目录，DSH 直接读。把整个目录放进 DSH 的技能目录即可；目录名建议与 `SKILL.md` 里的 `name` 保持一致。
 
 ```bash
 git clone https://github.com/ziogn/ziogn-skills.git
 cd ziogn-skills
 
+# 用户级：所有 DSH 会话可见
+mkdir -p ~/.dsh/skills
+cp -r zapi ~/.dsh/skills/zapi
+
+# 项目级：只在某个仓库里可见
+mkdir -p your-repo/.dsh/skills
+cp -r zapi your-repo/.dsh/skills/zapi
+```
+
+换个目录就能给别的 Agent 用：
+
+```bash
 # 例：Claude Code 的用户级技能目录
 mkdir -p ~/.claude/skills
 cp -r zapi ~/.claude/skills/zapi
@@ -96,15 +130,15 @@ cp -r zapi your-repo/.claude/skills/zapi
 
 | Skills Manager 里的 Agent 键 | 项目级目录 |
 | --- | --- |
+| `deepseek_harness` | `.dsh/skills` |
 | `claude_code` | `.claude/skills` |
 | `codex` | `.codex/skills` |
 | `command_code` | `.commandcode/skills` |
-| `deepseek_harness` | `.dsh/skills` |
 | `github_copilot` | `.copilot/skills` |
 | `opencode` | `.opencode/skills` |
 | `qwen_code` | `.qwen/skills` |
 
-各 Agent 的用户级（全局）目录并不相同，例如 Claude Code 是 `~/.claude/skills`，其余以对应 Agent 的文档为准。复制后新开一个会话，问一句「你有哪些 skills」即可确认是否加载；没加载时先检查目录里是否**直接**有 `SKILL.md`（而不是多套了一层目录）。
+各 Agent 的用户级（全局）目录并不相同，例如 DSH 是 `~/.dsh/skills`、Claude Code 是 `~/.claude/skills`，其余以对应 Agent 的文档为准。复制后确认加载：问一句「你有哪些 skills」，必要时新开会话；没加载时先检查目录里是否**直接**有 `SKILL.md`（而不是多套了一层目录）。
 
 ### 方式二：用 Skills Manager 克隆/恢复
 
@@ -120,6 +154,12 @@ skills-manager-cli git restore <tag>
 ```
 
 这些命令会写入你本机的技能库，执行前请确认没有需要保留的同名技能。命令全集见 `skills-manager-cli git --help`。
+
+恢复后想把某个 skill 部署给 DSH，用 Agent 键 `deepseek_harness`（目录 `~/.dsh/skills`）：
+
+```bash
+skills-manager-cli skills deploy zapi --agent deepseek_harness
+```
 
 ### 方式三：跑通 zapi 示例
 
@@ -191,11 +231,19 @@ node --test scripts/test/regression.test.mjs
 
 ## 常见问题
 
-**复制后 Agent 没识别这个 skill？**
+**复制到 DSH 后没识别这个 skill？**
 
-确认 `SKILL.md` 就在你复制过去的那层目录里，且 frontmatter 的 `name` / `description` 完整；然后重开一个会话，部分 Agent 只在启动时扫描技能目录。
+按顺序检查三件事：
 
-**为什么仓库里没有 `.claude/skills` 这些目录？**
+1. `SKILL.md` 就在你复制过去的那层目录里，没有多套一层。
+2. frontmatter 的 `name` / `description` 完整——DSH 按 `name` 识别 skill，缺失会导致加载异常。
+3. DSH 会监听技能目录，正常不用重启；仍没出现时，重开一个会话再确认。
+
+**为什么说优先适配 DSH？**
+
+维护和验证都以 DSH 为主：目录约定、frontmatter 和触发描述先按 DSH 校准，问题也先在 DSH 上复现。其它 Agent 共用同一份 `SKILL.md`，通常也能直接加载，只是没有 DSH 那样的优先验证。
+
+**为什么仓库里没有 `.dsh/skills`、`.claude/skills` 这些目录？**
 
 部署关系属于本机状态，不随备份提交。克隆后没有这些目录是正常的，按「方式一」自己复制即可。
 
@@ -213,6 +261,7 @@ node --test scripts/test/regression.test.mjs
 
 ## 维护说明
 
+- 维护顺序是 **DSH 优先**：skill 的加载与触发先在 DSH 验证（用户级 `~/.dsh/skills`、项目级 `.dsh/skills`），再回归其它 Agent。
 - 技能的增删改在 Skills Manager 里完成，不要手改 `.skills-manager/` 元数据——那会让本地库与备份不一致。
 - 改 `zapi/` 后至少跑一遍 `node --test scripts/test/regression.test.mjs` 和 `examples/` 下的流程；维护清单见 [zapi/references/checklist.md](zapi/references/checklist.md)。
 - 发现文档错误、想借用某个 skill，或者想让它支持更多 Agent，开 issue 即可；请勿在 issue 或提交里粘贴真实密钥与生产地址。
