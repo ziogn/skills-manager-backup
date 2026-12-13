@@ -202,7 +202,7 @@ Request:
 把 README 里的使用说明拆成 docs/guide/ 下的 5 篇文档，每篇一个 markdown 文件，并更新索引页指向新文件。
 
 Output format:
-请按照「安装 / 配置 / CLI / 插件 / FAQ」各一篇输出，落盘到 docs/guide/{install,config,cli,plugins,faq}.md。
+请按照「安装 / 配置 / CLI / 插件 / FAQ」各一篇输出，落盘到 docs/guide/ 下的 install.md、config.md、cli.md、plugins.md、faq.md。
 这 5 个文件按「安装 + 配置」「CLI + 插件」「FAQ」分成 3 组，分派给 3 个子代理并行写，每个子代理只写自己名下的一组文件。
 必须包含：每页的标题与适用场景；文件 → 子代理 对照；docs/guide/index.md 的最终链接检查（全部可达、无重复章节）；合并后的一致性自检结果。
 每篇不超过 80 行。
