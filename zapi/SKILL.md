@@ -72,13 +72,16 @@ zapi/
 ├── SKILL.md
 ├── .zapi/
 │   └── config.json            # 项目配置：apiPath 指向接口文档目录，autoTestPath 指向测试流程默认目录
-├── references/                # 按需查阅：命令详解、常见错误、验证清单
+├── references/                # 按需查阅：命令详解、常见错误、验证清单、维护同步点
 │   ├── cli.md                 # 每个子命令的完整行为、边界与退出码
 │   ├── troubleshooting.md     # 报错文案 → 处理办法
-│   └── checklist.md           # 改完脚本/模板后的验证清单
+│   ├── checklist.md           # 改完脚本/模板后的验证清单
+│   └── maintenance.md         # 每类改动的同步点与自检命令
 ├── scripts/
-│   ├── zapi.mjs               # CLI：new / new-doc / set / run / results / report
-│   ├── lib/                   # parser / dsl / runner / report / inspect / scaffold / results / config
+│   ├── zapi.mjs               # CLI 入口：USAGE、参数校验、子命令分发
+│   ├── commands/              # 子命令实现：args / format / scaffold / set / run / results / report
+│   ├── lib/                   # parser/（解析）、runner/（执行），以及 dsl / json / report / inspect / scaffold / results / config
+│   ├── test/                  # 回归用例：按主题分文件 + helpers.mjs
 │   ├── package.json           # 依赖声明（无第三方依赖）
 │   └── README.md              # 脚本细节、模板占位符、扩展说明
 ├── templates/
@@ -401,22 +404,13 @@ GET {baseUrl}/api/users/{userId}
 - 每个步骤渲染成 `<details class="step step--passed|failed|skipped" id="step-N">`，标题行是 `<summary class="step-header">`：状态徽标、`章节 序号. 名称`、方法、URL、耗时；条件步骤显示「条件步骤」与「条件成立/不成立」，带分支的步骤显示「分支 2:true」，跳过步骤显示「跳过」徽标与原因。
 - 报告是左侧栏 + 右详情的主从布局：`{{SIDEBAR}}` 按「前置流程 / 前置条件 / 测试流程」分组列出全部步骤，点击某一步，右侧只显示该步骤的详情；当前步骤高亮并同步写入地址栏 `#step-N`，可直接分享或刷新定位。默认选中第一个失败步骤，全部通过时选中第 1 步。
 - 侧边栏顶部有状态统计与搜索框（按步骤名称/方法过滤），步骤间可用上下方向键移动；窄屏（≤860px）时侧边栏收成抽屉，由左上角按钮打开。打印时隐藏侧边栏并展开全部步骤。
-- 改样式只改 `templates/response.html`（`.sidebar`、`.nav-item`、`.step`、`.step-header` 与末尾脚本）；改步骤结构要同步 `scripts/lib/report.mjs` 的 `renderStep`，改侧边栏要同步 `renderSidebar`/`renderNavItem`。`<details>` 与 `<summary>` 必须成对，`{{STEPS}}` 占位符契约不变；`{{SIDEBAR}}` 是可选占位符，旧自定义模板不写也能渲染。
-- 报告末尾内嵌一份结构化数据：`<script type="application/json" id="zapi-data">{{DATA}}</script>`，由 `report` 子命令读取；改报告字段时同步 `scripts/lib/report.mjs` 的 `buildReportData` 与 `scripts/lib/inspect.mjs`。`{{DATA}}` 占位符契约不变，旧报告没有它时 `report` 退回读 meta 标签并提示重新 run。
+- 改样式、步骤结构、侧边栏分别要同步哪些文件，统一查 `references/maintenance.md` 的同步点表。`<details>` 与 `<summary>` 必须成对，`{{STEPS}}` 占位符契约不变；`{{SIDEBAR}}` 是可选占位符，旧自定义模板不写也能渲染。
+- 报告末尾内嵌一份结构化数据：`<script type="application/json" id="zapi-data">{{DATA}}</script>`，由 `report` 子命令读取。`{{DATA}}` 占位符契约不变，旧报告没有它时 `report` 退回读 meta 标签并提示重新 run。
 - 验证：跑 `examples/user-flow.md` 后打开报告，左侧列出 5 个步骤、点击任一步右侧详情随之切换；故意让一步失败，报告默认选中该失败步骤；`report examples/user-flow.md` 能列出断言通过数。
 
 ## 脚本用法
 
-```bash
-node scripts/zapi.mjs new [path] [流程描述] [--force] [--name <名称>]
-node scripts/zapi.mjs new-doc <path|接口描述> [接口描述] [--url <路径>] [--method <方法>] [--force]
-node scripts/zapi.mjs set [变量名] [变量值] [--json]
-node scripts/zapi.mjs run <path> [--timeout <ms>] [--json] [--persist-params]
-node scripts/zapi.mjs run <path> --check
-node scripts/zapi.mjs results <path> [--json]
-node scripts/zapi.mjs results <path> --prune [--keep <n>]
-node scripts/zapi.mjs report <path> [--file <报告>] [--assertions] [--body] [--full] [--json]
-```
+子命令：`new`、`new-doc`、`set`、`run`、`results`、`report`。完整签名与选项只认一处：`node scripts/zapi.mjs --help`（USAGE 常量在 `scripts/zapi.mjs`），本文与 `references/cli.md` 都不再复抄命令行。
 
 - `new` 只适合「1. 名称 方法 路径」极简列表；完整接口规格必须按 `templates/test-flow.md` 手写。设置 `autoTestPath` 后可省略 path。
 - `new-doc` 按命名规范生成 11 段接口文档骨架；给 `--url` 时自动推导文件名并预填 url 段。
@@ -454,20 +448,10 @@ node scripts/zapi.mjs report <path> [--file <报告>] [--assertions] [--body] [-
 
 ## 维护本 skill
 
-- 改 `SKILL.md`、`references/` 或 `scripts/README.md` 前先 read 该文件；是否报 `file has not been read` 取决于所用编辑工具。
-- 改完同步：`SKILL.md` 的命令速查、`references/cli.md` 的命令详解、`scripts/README.md` 的命令表与模块表。
-- 改配置项（`apiPath`/`autoTestPath`）：`scripts/lib/config.mjs` 的 `CONFIG_KEYS`、`CONFIG_KEY_HINTS` 与 `scripts/zapi.mjs` 的 `cmdSet` 同步改，并在 `scripts/test/regression.test.mjs` 补用例。
-- 改接口文档命名规范：`scripts/lib/scaffold.mjs` 的 `apiDocFileName` 与 `new-doc` 的 `--url`/`--method` 同步改，并在 `scripts/test/regression.test.mjs` 补用例。
-- 改报告步骤结构：`templates/response.html` 与 `scripts/lib/report.mjs` 的 `renderStep` 同步改，`<details>`/`<summary>` 成对；`{{STEPS}}` 占位符契约不变。改侧边栏同步 `renderSidebar`/`renderNavItem` 与 `{{SIDEBAR}}`（可选占位符）。
-- 改报告数据字段：`scripts/lib/report.mjs` 的 `buildReportData` 与 `scripts/lib/inspect.mjs` 的 `formatReportText` 同步改；`{{DATA}}` 占位符契约不变。
-- 改条件步骤：`scripts/lib/parser.mjs` 的 `parseBranch`/`parseConditions`/`validateBranches`、`scripts/lib/runner.mjs` 的 `evaluateBranch`/`runConditionStep`、`scripts/lib/report.mjs` 的 `renderConditions` 与 `buildReportData` 的 `kind`/`branch`/`conditionResult`/`skippedReason` 同步改；`examples/conditional-flow.md` 与回归用例覆盖 true/false/跳过。
-- 改静态告警：`scripts/lib/runner.mjs` 的 `LINT_RULES`（断言写法）与 `lintStepRefs`（`{N.response...}` 引用），同步 `references/troubleshooting.md` 的对应行。
-- 改完先用 `examples/mock-server.mjs` + `examples/user-flow.md` 回归（应 5/5 通过），再跑 `node --test scripts/test/regression.test.mjs`，最后跑真实流程；完整清单见 `references/checklist.md`。
+- 改动前先 read 目标文件；是否报 `file has not been read` 取决于所用编辑工具。
+- 每类改动（命令签名、配置项、报告字段、条件步骤、静态告警、报错文案）要同步哪些文件、自检跑什么：见 `references/maintenance.md` 的同步点表。
+- 完整验证清单：`references/checklist.md`（冒烟 / 条件步骤 / 回归与配置 / 报错与边界）。
 
 ## 常见错误
 
 按报错文案查处理办法（含 `.size` 恒真、`{N.response...}` 引用告警、GET 带请求体等）：见 `references/troubleshooting.md`。
-
-## 验证清单
-
-改完脚本、模板或示例后按 `references/checklist.md` 逐项跑一遍（冒烟 / 条件步骤 / 回归与配置 / 报错与边界）。

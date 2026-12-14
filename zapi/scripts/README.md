@@ -64,16 +64,7 @@ node scripts/zapi.mjs results examples/user-flow.md --prune
 
 ## 命令
 
-```bash
-node scripts/zapi.mjs new [path] [流程描述] [--force] [--name <名称>]
-node scripts/zapi.mjs new-doc <path|接口描述> [接口描述] [--url <路径>] [--method <方法>] [--force]
-node scripts/zapi.mjs set [变量名] [变量值] [--json]
-node scripts/zapi.mjs run <path> [--timeout <ms>] [--json] [--persist-params]
-node scripts/zapi.mjs run <path> --check
-node scripts/zapi.mjs results <path> [--json]
-node scripts/zapi.mjs results <path> --prune [--keep <n>]
-node scripts/zapi.mjs report <path> [--file <报告>] [--assertions] [--body] [--full] [--json]
-```
+签名与选项以 `node scripts/zapi.mjs --help` 为准（唯一来源），下表只说明各子命令的行为。
 
 | 子命令 | 参数 | 行为 |
 | - | - | - |
@@ -107,7 +98,7 @@ node scripts/zapi.mjs report <path> [--file <报告>] [--assertions] [--body] [-
 - 引用：流程步骤写 `> 添加用户-api-student-add-post.md`；`./`、`../` 相对流程文件，其余相对 `apiPath`，绝对路径原样。
 - 叠加：接口规格取自文档；断言与前后置操作按「文档在前、流程在后」拼接，报告里带来源徽标。
 - 覆盖：引用文档的步骤可写 `请求头参数`、`path 参数`、`query 参数`、`param 参数`、`请求体参数`，按参数名整行替换文档同名行；文档独有行保留，流程新增参数追加，写 `无` 表示不覆盖。覆盖行的 `{变量}` 与 `file` 路径按流程文件解析，`--check` 一并校验并输出「覆盖参数：N 项」。
-- 实现：`lib/config.mjs` 负责配置与路径，`lib/parser.mjs` 的 `parseApiDoc` 负责文档解析，`lib/runner.mjs` 的 `mergeStepWithDoc` 负责叠加。
+- 实现：`lib/config.mjs` 负责配置与路径，`lib/parser/doc.mjs` 的 `parseApiDoc` 负责文档解析，`lib/runner/doc.mjs` 的 `mergeStepWithDoc` 负责叠加。
 
 ### 配置读写（set）
 
@@ -133,7 +124,7 @@ node scripts/zapi.mjs set --json                       # { configPath, values, r
 - 执行：`runSteps` 维护 `conditions`（序号 → 布尔）与 `lastResponse`；分支不满足的步骤 `status = "skipped"`，不发请求、不执行断言，`skippedReason` 记录原因；条件步骤通过后才写入 `conditions`。
 - 解析：`parseStep` 按是否含 `条件` 段判定 `kind = "condition" | "interface"`；条件步骤禁止 `docRef` 与接口段，接口步骤禁止 `条件`；`validateBranches` 校验引用序号小于当前步、目标存在且是条件步骤。
 - 报告：跳过步骤 `step--skipped`，条件步骤显示「条件步骤」与「条件成立/不成立」，带分支的步骤显示「分支 2:true」；汇总单列「跳过 N」。
-- 示例：`examples/conditional-flow.md`（7 步，2 个条件步骤，2 步跳过）。
+- 示例：`examples/conditional-flow.md`（1 个前置登录步骤 + 7 个流程步骤 = 共 8 步；其中 2 个条件步骤、2 步跳过）。
 
 ## 回归
 
@@ -146,7 +137,7 @@ node scripts/zapi.mjs run examples/api-flow.md
 node scripts/zapi.mjs run examples/conditional-flow.md
 node scripts/zapi.mjs report examples/user-flow.md
 node scripts/zapi.mjs results examples/user-flow.md --prune
-node --test scripts/test/regression.test.mjs
+node --test scripts/test/*.test.mjs
 ```
 
 `--persist-params` 会把 `token`、`lastOrderId` 写进 `examples/params.json`，验证完记得恢复原样。`api-flow.md` 覆盖接口文档引用、叠加、参数覆盖与 multipart 上传（5/5 通过）；`conditional-flow.md` 覆盖条件步骤、true/false 分支与跳过（6 通过 / 0 失败 / 2 跳过）。回归用例覆盖文档解析、配置查找与写入、`set` 子命令、`autoTestPath` 下 `new` 省略 path、参数覆盖、`--check` 报错、报告内嵌数据、`report`、`results --prune`、`.size` 告警、条件步骤解析/分支校验/执行跳过、旧报告兼容，以及 19 位大整数在响应体/请求体/模板回传/内嵌数据/`report` 输出中的保精度。
@@ -155,11 +146,29 @@ node --test scripts/test/regression.test.mjs
 
 | 文件 | 职责 |
 | - | - |
-| `zapi.mjs` | CLI 入口，参数解析与输出 |
-| `lib/parser.mjs` | 章节、编号、表格、DSL 语句的解析与校验；条件步骤（`parseConditions`）与条件分支（`parseBranch`/`validateBranches`） |
+| `zapi.mjs` | CLI 入口：`USAGE`、参数校验、子命令分发与统一错误收尾 |
+| `commands/args.mjs` | 参数解析与未知选项的候选提示（`parseArgs`、`suggestFlag`） |
+| `commands/format.mjs` | 输出格式化：路径、时间、大小、显示宽度、表格 |
+| `commands/scaffold.mjs` | `new` / `new-doc` 子命令 |
+| `commands/set.mjs` | `set` 子命令（配置读写） |
+| `commands/run.mjs` | `run` 子命令：执行、`--check`、写报告与 `--json` 输出 |
+| `commands/results.mjs` | `results` 子命令：列历史报告、`--prune` |
+| `commands/report.mjs` | `report` 子命令：读回内嵌数据并格式化 |
+| `lib/parser.mjs` | 解析入口（barrel）：`parser/` 下的模块统一从这里导出 |
+| `lib/parser/flow.mjs` | 流程与步骤解析：章节、编号、DSL 语句编译、条件步骤（`parseConditions`）与条件分支（`parseBranch`/`validateBranches`） |
+| `lib/parser/doc.mjs` | 接口文档解析：`parseApiDoc`、参数表格、参数类型归一 |
+| `lib/parser/text.mjs` | 文本工具：去注释、标题树、表格切分、顶层符号扫描 |
+| `lib/parser/sections.mjs` | 章节名与别名常量（`SECTION_NAMES`、`TYPE_ALIASES` 等） |
+| `lib/parser/errors.mjs` | `TestFileError`（测试文件格式错误，带文件与行号） |
 | `lib/dsl.mjs` | 表达式求值（作用域含 `response`/`request`/`param`/`steps`）、`{变量}` 替换、`param` 读写 |
 | `lib/json.mjs` | 保精度 JSON：`parseJson`/`stringifyJson` 与 `JSON.stringify` 语义一致，超出安全整数范围的整数用 `RawNumber` 原样保留 |
-| `lib/runner.mjs` | 合并公共参数、执行前置条件与测试步骤、条件分支判定（`evaluateBranch`）与跳过、发请求（请求体与响应体走保精度 JSON）、统计断言、`--check` 的断言写法告警 |
+| `lib/runner.mjs` | 执行入口：跑流程与步骤、条件分支判定（`evaluateBranch`）与跳过、统计断言、回写公共参数；`runner/` 的模块统一从这里导出 |
+| `lib/runner/http.mjs` | 组请求与发送：URL 与 query 拼接、表单/multipart 编码、上传路径解析、响应头解析 |
+| `lib/runner/assert.mjs` | 断言与前后置操作求值 |
+| `lib/runner/doc.mjs` | 接口文档引用：加载、叠加（`mergeStepWithDoc`）、覆盖信息（`buildOverridesInfo`） |
+| `lib/runner/lint.mjs` | `--check`：`LINT_RULES`、`lintStepRefs`、上传与参数校验 |
+| `lib/runner/context.mjs` | 前置条件栈与循环引用守卫文案 |
+| `lib/runner/errors.mjs` | `StepError`（步骤级错误，带步骤上下文） |
 | `lib/report.mjs` | 渲染 HTML（含条件步骤/分支/跳过）、写入 `response/`、时间戳与重名后缀、生成内嵌结构化数据（大整数原样输出） |
 | `lib/inspect.mjs` | `report` 子命令：定位报告、用保精度解析读回内嵌数据、格式化输出；旧报告退回 meta 摘要 |
 | `lib/scaffold.mjs` | `new` / `new-doc` 子命令：从模板生成流程与接口文档；`new` 支持 `defaultDir`（autoTestPath）与 `--name` |
@@ -219,11 +228,11 @@ node --test scripts/test/regression.test.mjs
 - `.size`：JSON 响应里没有该属性，断言可能恒真；数组请用 `.length`。
 - `{N.response...}`：N 越界、N 不小于当前步骤（前向引用），或 N 是条件步骤（没有响应）——这些只会在运行时才炸，静态阶段先提示。只检查会被 `resolveTemplate` 展开的 url 与五个参数段的示例值；断言/条件/操作按 JS 直接求值，不做模板替换，因此不参与该检查。
 
-告警按「文件:行:表达式」去重，`--json` 下在 `warnings` 数组里。新增断言规则时在 `lib/runner.mjs` 的 `LINT_RULES` 里加 `{ pattern, message }`；引用检查在 `lintStepRefs`。
+告警按「文件:行:表达式」去重，`--json` 下在 `warnings` 数组里。新增断言规则时在 `lib/runner/lint.mjs` 的 `LINT_RULES` 里加 `{ pattern, message }`；引用检查在 `lintStepRefs`。
 
 ## 扩展
 
-- 新增参数类型：在 `lib/parser.mjs` 的 `TYPE_ALIASES` 与 `lib/runner.mjs` 的 `coerce` 里同步添加。
-- 新增 DSL 能力：在 `lib/dsl.mjs` 的 `evaluate` 作用域里注入对象（当前为 `response`/`request`/`param`/`steps`）；解析侧在 `lib/parser.mjs` 的 `parseStatement` 校验语法，条件步骤走 `parseConditionStatement`。
-- 改条件步骤：`lib/parser.mjs` 的 `parseBranch`/`parseConditions`/`validateBranches`、`lib/runner.mjs` 的 `evaluateBranch`/`runConditionStep`/`makeSkippedResult`、`lib/report.mjs` 的 `renderConditions` 与 `buildReportData` 同步改。
+- 新增参数类型：在 `lib/parser/sections.mjs` 的 `TYPE_ALIASES` 与 `lib/runner/http.mjs` 的 `coerce` 里同步添加。
+- 新增 DSL 能力：在 `lib/dsl.mjs` 的 `evaluate` 作用域里注入对象（当前为 `response`/`request`/`param`/`steps`）；解析侧在 `lib/parser/flow.mjs` 的 `parseStatement` 校验语法，条件步骤走 `parseConditionStatement`。
+- 改条件步骤：`lib/parser/flow.mjs` 的 `parseBranch`/`parseConditions`/`validateBranches`、`lib/runner.mjs` 的 `evaluateBranch`/`runConditionStep`/`makeSkippedResult`、`lib/report.mjs` 的 `renderConditions` 与 `buildReportData` 同步改。
 - 换 HTML 样式：只改 `templates/response.html`，不要改 `lib/report.mjs` 的占位符契约。

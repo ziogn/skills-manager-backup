@@ -25,6 +25,8 @@ const REQUIRED_PLACEHOLDERS = [
 export async function renderReport({ flow, steps, summary, generatedAt = new Date(), templatePath = DEFAULT_TEMPLATE }) {
   const template = await fs.readFile(templatePath, "utf8");
   const status = summary.failed > 0 ? "failed" : "passed";
+  // 只序列化一次：侧边栏、步骤区与内嵌 JSON 都读同一份 data，加字段只改 buildReportData。
+  const data = buildReportData({ flow, steps, summary, generatedAt });
   const vars = {
     FLOW_TITLE: esc(flow.ast.title),
     SOURCE_FILE: esc(flow.absPath),
@@ -41,9 +43,9 @@ export async function renderReport({ flow, steps, summary, generatedAt = new Dat
       }`,
     ),
     SUMMARY: renderSummary(summary),
-    SIDEBAR: renderSidebar(flow, steps, summary),
-    STEPS: steps.map((step, index) => renderStep(step, index)).join("\n"),
-    DATA: serializeData(buildReportData({ flow, steps, summary, generatedAt })),
+    SIDEBAR: renderSidebar(flow, data.steps, summary),
+    STEPS: data.steps.map((step, index) => renderStep(step, index)).join("\n"),
+    DATA: serializeData(data),
     VERSION,
   };
   return fillTemplate(template, vars);
@@ -53,6 +55,15 @@ export async function renderReport({ flow, steps, summary, generatedAt = new Dat
  * 报告内嵌的结构化数据：report 子命令直接读它，不必解析 HTML。
  * 只保留可 JSON 序列化的字段，避免把运行时对象（如 FormData）写进报告。
  */
+/**
+ * 取步骤的覆盖汇总：合并后的信息可能在 overridesInfo，也可能已挂在 overrides 上；
+ * 只有带 total 的对象才算汇总（parser 阶段的 overrides 是原始表格数组）。
+ */
+export function pickOverrides(step) {
+  const info = step.overridesInfo || step.overrides;
+  return info && typeof info.total === "number" ? info : null;
+}
+
 export function buildReportData({ flow, steps, summary, generatedAt = new Date() }) {
   return {
     version: VERSION,
@@ -67,7 +78,7 @@ export function buildReportData({ flow, steps, summary, generatedAt = new Date()
       name: step.name,
       kind: step.kind || "interface",
       doc: step.doc || null,
-      overrides: step.overrides || null,
+      overrides: pickOverrides(step),
       method: step.method,
       methodInferred: Boolean(step.methodInferred),
       url: step.url,
