@@ -1,0 +1,121 @@
+<!DOCTYPE html>
+<html lang="zh-CN">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>{{报告标题}}</title>
+<style>
+  :root{--ink:#1d2430;--muted:#5b6675;--line:#dfe4ea;--bg:#f6f7f9;--card:#fff;--accent:#2563eb;--blocker:#7f1d1d;--critical:#c62828;--major:#c77700;--minor:#2563eb;--info:#5b6675}
+  *{box-sizing:border-box}
+  body{margin:0;background:var(--bg);color:var(--ink);font:15px/1.75 -apple-system,"Segoe UI","Microsoft YaHei","PingFang SC",sans-serif}
+  .wrap{max-width:1040px;margin:0 auto;padding:32px 28px 56px}
+  header.doc{background:var(--card);border:1px solid var(--line);border-radius:12px;padding:26px 28px}
+  header.doc h1{margin:0 0 10px;font-size:26px;line-height:1.35}
+  .meta{display:flex;flex-wrap:wrap;gap:8px 22px;color:var(--muted);font-size:13px}
+  .meta b{color:var(--ink);font-weight:600}
+  .stats{display:grid;grid-template-columns:repeat(auto-fit,minmax(150px,1fr));gap:12px;margin:18px 0}
+  .stat{background:var(--card);border:1px solid var(--line);border-radius:10px;padding:14px 16px}
+  .stat b{display:block;font-size:24px;line-height:1.2}
+  .stat span{color:var(--muted);font-size:12px}
+  .stat.blocker b{color:var(--blocker)}.stat.critical b{color:var(--critical)}.stat.major b{color:var(--major)}.stat.minor b{color:var(--minor)}
+  section{background:var(--card);border:1px solid var(--line);border-radius:12px;padding:22px 26px;margin:16px 0}
+  section h2{margin:0 0 12px;font-size:19px;border-left:4px solid var(--accent);padding-left:10px}
+  table{width:100%;border-collapse:collapse;margin:12px 0;font-size:14px}
+  th,td{border:1px solid var(--line);padding:9px 11px;text-align:left;vertical-align:top}
+  th{background:#f1f4f8;font-weight:600}
+  tbody tr:nth-child(even) td{background:#fafbfc}
+  code{font-family:ui-monospace,SFMono-Regular,Menlo,Consolas,monospace;font-size:13px;background:#f2f4f7;padding:1px 5px;border-radius:4px}
+  pre{background:#1d2430;color:#e6edf3;padding:12px 14px;border-radius:8px;overflow:auto;font-size:13px;line-height:1.6}
+  pre code{background:none;color:inherit;padding:0}
+  .badge{display:inline-block;padding:1px 9px;border-radius:999px;font-size:12px;font-weight:700;white-space:nowrap}
+  .badge.blocker{background:#fde2e2;color:var(--blocker)}
+  .badge.critical{background:#fde8e8;color:var(--critical)}
+  .badge.major{background:#fdf1dc;color:var(--major)}
+  .badge.minor{background:#e8f0fe;color:var(--minor)}
+  .badge.info{background:#eef0f3;color:var(--info)}
+  .issue{border:1px solid var(--line);border-radius:10px;padding:14px 18px;margin:14px 0;background:#fff}
+  .issue.blocker{border-left:5px solid var(--blocker)}
+  .issue.critical{border-left:5px solid var(--critical)}
+  .issue.major{border-left:5px solid var(--major)}
+  .issue.minor{border-left:5px solid var(--minor)}
+  .issue.info{border-left:5px solid var(--info)}
+  .issue h4{margin:0 0 8px;font-size:15px;display:flex;gap:10px;align-items:center;flex-wrap:wrap}
+  .issue .loc{font-family:ui-monospace,Menlo,Consolas,monospace;font-size:12px;color:var(--muted)}
+  .issue dl{margin:6px 0 0;font-size:14px}
+  .issue dt{font-weight:600;margin-top:8px}
+  .issue dd{margin:2px 0 0;color:#333b47}
+  .note{color:var(--muted);font-size:13px}
+  footer{margin-top:22px;color:var(--muted);font-size:12px;text-align:center}
+  @media print{body{background:#fff}.wrap{max-width:none;padding:0}section,header.doc,.issue{border-color:#ccc;break-inside:avoid}pre{white-space:pre-wrap}}
+</style>
+</head>
+<body>
+<div class="wrap">
+
+  <header class="doc">
+    <h1>{{报告标题}}</h1>
+    <div class="meta">
+      <span><b>报告时间</b> {{报告时间}}</span>
+      <span><b>审查范围</b> {{审查范围}}</span>
+      <span><b>审查依据</b> {{审查依据}}</span>
+      <span><b>模板</b> java代码审查报告 / z-report</span>
+    </div>
+  </header>
+
+  <div class="stats">
+    <div class="stat"><b>{{问题总数}}</b><span>问题总数</span></div>
+    <div class="stat blocker"><b>{{阻断数}}</b><span>Blocker 阻断</span></div>
+    <div class="stat critical"><b>{{严重数}}</b><span>Critical 严重</span></div>
+    <div class="stat major"><b>{{一般数}}</b><span>Major 一般</span></div>
+    <div class="stat minor"><b>{{建议数}}</b><span>Minor 建议</span></div>
+  </div>
+
+  <section id="s1">
+    <h2>一、审查概览</h2>
+    <p>{{审查概览}}</p>
+    <p class="note"><b>覆盖文件</b>：{{文件清单}}</p>
+  </section>
+
+  <section id="s2">
+    <h2>二、问题汇总（按严重程度排序）</h2>
+    <table>
+      <thead><tr><th style="width:8%">编号</th><th style="width:12%">严重程度</th><th style="width:24%">代码位置</th><th>问题标题</th><th style="width:10%">状态</th></tr></thead>
+      <tbody>
+        {{问题汇总行}}
+      </tbody>
+    </table>
+  </section>
+
+  <section id="s3">
+    <h2>三、问题明细</h2>
+    <p class="note">按严重程度优先级排列：Blocker → Critical → Major → Minor → Info。</p>
+    {{问题明细}}
+  </section>
+
+  <section id="s4">
+    <h2>四、分类统计</h2>
+    <table>
+      <thead><tr><th style="width:26%">问题类别</th><th style="width:12%">数量</th><th>典型问题</th></tr></thead>
+      <tbody>
+        {{分类统计}}
+      </tbody>
+    </table>
+  </section>
+
+  <section id="s5">
+    <h2>五、修复优先级与建议</h2>
+    {{修复建议}}
+  </section>
+
+  <section id="s6">
+    <h2>六、附录</h2>
+    <h3>6.1 未验证项</h3>
+    <p class="note">{{未验证项}}</p>
+    <h3>6.2 审查方式</h3>
+    <p class="note">{{审查方式}}</p>
+  </section>
+
+  <footer>本报告由 z-report 按「java代码审查报告」模板生成 · {{报告时间}}</footer>
+</div>
+</body>
+</html>
