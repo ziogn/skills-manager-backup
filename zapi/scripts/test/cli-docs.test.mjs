@@ -2,6 +2,7 @@ import test from "node:test";
 import assert from "node:assert/strict";
 import { spawnSync } from "node:child_process";
 import fs from "node:fs/promises";
+import os from "node:os";
 import path from "node:path";
 import { fileURLToPath } from "node:url";
 import { renderReport, buildReportData, serializeStep } from "../lib/report.mjs";
@@ -26,6 +27,20 @@ function usageCommands(text) {
     if (match) names.push(match[1]);
   }
   return names;
+}
+
+/** USAGE「用法：」段里每个子命令实际列出的选项（--help 每个子命令都能用，不写在用法行里）。 */
+function usageCommandFlags(text) {
+  const block = text.split("用法：")[1]?.split("子命令：")[0] ?? "";
+  const flags = {};
+  for (const line of block.split("\n")) {
+    const match = /^ {2}node scripts\/zapi\.mjs ([a-z][a-z-]*)(.*)$/.exec(line);
+    if (!match) continue;
+    const [, command, rest] = match;
+    flags[command] ??= new Set();
+    for (const found of rest.matchAll(/--([a-z][a-z-]*)/g)) flags[command].add(found[1]);
+  }
+  return Object.fromEntries(Object.entries(flags).map(([command, set]) => [command, [...set].sort()]));
 }
 
 test("--help 的子命令集合与 references/cli.md 的章节一一对应", async () => {
@@ -124,15 +139,41 @@ test("每个子命令只接受自己文档里列出的选项", () => {
     assert.ok(known.has(flag), `全局选项 --${flag} 没有任何子命令认领`);
     assert.ok(help.includes(`--${flag}`), `USAGE 没有列出 --${flag}`);
   }
+  const documentedFlags = usageCommandFlags(help);
+  assert.deepEqual(Object.keys(documentedFlags).sort(), Object.keys(COMMAND_FLAGS).sort(), "USAGE 用法行要覆盖所有子命令");
+  for (const [command, flags] of Object.entries(COMMAND_FLAGS)) {
+    const expected = flags.filter((flag) => flag !== "help").sort();
+    assert.deepEqual(documentedFlags[command], expected, `子命令 ${command} 的用法行选项要与 COMMAND_FLAGS 一致`);
+  }
+  assert.equal(help.split("用法：")[1].split("子命令：")[0].includes("--version"), false, "用法行不该列 --version");
   const cases = [
     [["new", "x.md", "--json"], /选项 --json 不能用于 new 子命令/],
     [["results", "x.md", "--timeout", "500"], /选项 --timeout 不能用于 results 子命令/],
     [["set", "--prune"], /选项 --prune 不能用于 set 子命令/],
     [["report", "x.md", "--force"], /选项 --force 不能用于 report 子命令/],
+    [["run", "x.md", "--url", "/x"], /选项 --url 不能用于 run 子命令/],
+    [["run", "x.md", "--method", "PATCH"], /选项 --method 不能用于 run 子命令/],
+    [["new-doc", "x.md", "--name", "y"], /选项 --name 不能用于 new-doc 子命令/],
   ];
   for (const [argv, expected] of cases) {
     const result = spawnSync(process.execPath, [CLI, ...argv], { encoding: "utf8" });
     assert.equal(result.status, 2, `${argv.join(" ")} 应退出 2`);
     assert.match(result.stderr, expected);
+  }
+});
+
+test("new 同时给目标路径与 --name 时报用法错误，不再静默忽略", async () => {
+  const dir = await fs.mkdtemp(path.join(os.tmpdir(), "zapi-name-"));
+  try {
+    const result = spawnSync(
+      process.execPath,
+      [CLI, "new", path.join(dir, "x.md"), "1. 登录 POST /api/auth/login", "--name", "别的名字"],
+      { encoding: "utf8" },
+    );
+    assert.equal(result.status, 2, "--name 与目标路径同时出现应退出 2");
+    assert.match(result.stderr, /--name 只在省略目标路径时生效/);
+    await assert.rejects(fs.readFile(path.join(dir, "x.md"), "utf8"));
+  } finally {
+    await fs.rm(dir, { recursive: true, force: true });
   }
 });

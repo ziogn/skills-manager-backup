@@ -1,6 +1,6 @@
 {
   "name": "zapi",
-  "version": "1.5.0",
+  "version": "1.6.0",
   "private": true,
   "type": "module",
   "description": "Parse Markdown API test flows, execute them, and render an HTML response report.",

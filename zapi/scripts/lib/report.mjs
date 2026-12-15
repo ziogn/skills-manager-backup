@@ -25,7 +25,7 @@ const REQUIRED_PLACEHOLDERS = [
 export async function renderReport({ flow, steps, summary, generatedAt = new Date(), templatePath = DEFAULT_TEMPLATE }) {
   const template = await fs.readFile(templatePath, "utf8");
   const status = summary.failed > 0 ? "failed" : "passed";
-  // 只序列化一次：侧边栏、步骤区与内嵌 JSON 都读同一份 data，加字段只改 buildReportData。
+  // 只序列化一次：侧边栏、步骤区与内嵌 JSON 都读同一份 data，加字段只改 serializeStep。
   const data = buildReportData({ flow, steps, summary, generatedAt });
   const vars = {
     FLOW_TITLE: esc(flow.ast.title),

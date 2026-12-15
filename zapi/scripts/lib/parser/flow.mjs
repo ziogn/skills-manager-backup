@@ -486,5 +486,3 @@ function validateBranches(steps, sectionLabel, file) {
 /**
  * 解析一条 DSL 语句：assert 表达式, 消息 或 表达式 => param.xxx。
  */
-
-export { parseCodeBlock, parseUrl, parseAssertions, parseOps, collectStatements, parseStatement, compileExpression };

@@ -15,9 +15,9 @@ export const ALL_FLAGS = new Set([...BOOLEAN_FLAGS, ...VALUE_FLAGS]);
 /** 每个子命令真正认识的选项：拼错的交给 suggestFlag，认识的但用错子命令给明确拒绝。 */
 export const COMMAND_FLAGS = {
   new: ["force", "name", "help"],
-  "new-doc": ["force", "name", "url", "method", "help"],
+  "new-doc": ["force", "url", "method", "help"],
   set: ["json", "help"],
-  run: ["check", "json", "timeout", "persist-params", "url", "method", "help"],
+  run: ["check", "json", "timeout", "persist-params", "help"],
   results: ["json", "prune", "keep", "help"],
   report: ["json", "file", "body", "full", "assertions", "help"],
 };
@@ -81,4 +81,3 @@ function suggestFlag(key) {
   if (candidates.length === 0) return "";
   return `（是想写 --${candidates[0]} 吗？）`;
 }
-

@@ -22,7 +22,7 @@ node scripts/zapi.mjs new "1. 查询 GET /api/users" --name query-users # → te
 node scripts/zapi.mjs new ./explicit.md "1. 登录 POST /api/auth/login" # 显式路径不受影响
 ```
 
-- 文件名默认取流程描述里第一个接口步骤名（如「登录」），可用 `--name` 指定。
+- 文件名默认取流程描述里第一个接口步骤名（如「登录」），可用 `--name` 指定；`--name` 只对省略 path 的写法生效，同时给出路径和 `--name` 会报用法错误并退出 2。
 - 第一个参数像路径（`.md` 结尾、含 `/` 或 `\`、`./`/`~` 开头、绝对路径）时仍按路径处理；像描述行（`1.` 开头、`前置:` 开头、含空格）时整串当描述。
 - 未设置 `autoTestPath` 又只写描述行时，报错并提示先 `set autoTestPath`。
 - 裸文件名（如 `login-flow`）在设置了 `autoTestPath` 时落到默认目录；带目录的路径按给定位置创建。

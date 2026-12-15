@@ -1,7 +1,9 @@
 import test from "node:test";
 import assert from "node:assert/strict";
-import { spawnSync } from "node:child_process";
+import { spawn, spawnSync } from "node:child_process";
 import fs from "node:fs/promises";
+import net from "node:net";
+import os from "node:os";
 import path from "node:path";
 import { fileURLToPath } from "node:url";
 
@@ -96,4 +98,62 @@ test("模块表、目录树与真实脚本文件一致", async () => {
   for (const dir of ["commands/", "lib/", "test/"]) assert.ok(tree.includes("├── " + dir) || tree.includes("└── " + dir), `SKILL.md 目录结构要列出 ${dir}`);
   const maintenance = await read("references/maintenance.md");
   assert.ok(maintenance.includes("脚本文件新增或移动"), "维护文档要提醒同步目录结构与模块表");
+});
+
+function pickPort() {
+  return new Promise((resolve, reject) => {
+    const server = net.createServer();
+    server.once("error", reject);
+    server.listen(0, "127.0.0.1", () => {
+      const { port } = server.address();
+      server.close(() => resolve(port));
+    });
+  });
+}
+
+function startMock(port) {
+  const child = spawn(process.execPath, [path.resolve(ROOT, "examples", "mock-server.mjs")], {
+    env: { ...process.env, MOCK_PORT: String(port) },
+    stdio: ["ignore", "pipe", "pipe"],
+  });
+  const ready = new Promise((resolve, reject) => {
+    let output = "";
+    const timer = setTimeout(() => reject(new Error(`mock 服务 10s 内未就绪：${output}`)), 10000);
+    child.stdout.on("data", (chunk) => {
+      output += chunk;
+      if (output.includes("mock server:")) {
+        clearTimeout(timer);
+        resolve();
+      }
+    });
+    child.stderr.on("data", (chunk) => {
+      output += chunk;
+    });
+    child.once("exit", (code) => {
+      clearTimeout(timer);
+      reject(new Error(`mock 服务提前退出（${code}）：${output}`));
+    });
+  });
+  return { child, ready };
+}
+
+test("user-flow 实跑 14/14 断言，文档承诺有执行证据", { timeout: 60000 }, async () => {
+  const port = await pickPort();
+  const mock = startMock(port);
+  const root = await fs.mkdtemp(path.join(os.tmpdir(), "zapi-doc-"));
+  try {
+    await mock.ready;
+    await fs.cp(path.resolve(ROOT, "examples"), root, { recursive: true });
+    await fs.rm(path.join(root, "response"), { recursive: true, force: true });
+    const paramsPath = path.join(root, "params.json");
+    const params = JSON.parse(await fs.readFile(paramsPath, "utf8"));
+    await fs.writeFile(paramsPath, JSON.stringify({ ...params, baseUrl: `http://127.0.0.1:${port}` }, null, 2));
+    const result = spawnSync(process.execPath, [CLI, "run", path.join(root, "user-flow.md")], { encoding: "utf8" });
+    assert.equal(result.status, 0, result.stderr);
+    assert.match(result.stdout, /步骤：5 通过 \/ 0 失败 \/ 共 5/);
+    assert.match(result.stdout, /断言：14\/14 通过/);
+  } finally {
+    mock.child.kill("SIGTERM");
+    await fs.rm(root, { recursive: true, force: true });
+  }
 });

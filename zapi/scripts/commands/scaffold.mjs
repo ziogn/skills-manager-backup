@@ -17,6 +17,9 @@ export async function cmdNew(args) {
   const autoTestDir = config ? config.autoTestDir : null;
   const { target, description } = splitNewArgs(positional, autoTestDir);
   if (!target && !autoTestDir) throw new UsageError(NEW_NEEDS_TARGET);
+  if (target && flags.name !== undefined) {
+    throw new UsageError(`--name 只在省略目标路径时生效（已给出目标路径：${target}）`);
+  }
   const result = await createFlow({
     target,
     description,
@@ -124,4 +127,3 @@ export async function cmdNewDoc(args) {
   console.log(`下一步：补全 11 个二级标题，然后在测试流程里写「> ${path.basename(result.path)}」`);
   return 0;
 }
-

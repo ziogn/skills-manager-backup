@@ -4,7 +4,5 @@
  * 文本与标题工具在 parser/text.mjs；对外 API 与拆分前一致。
  */
 export { TestFileError } from "./parser/errors.mjs";
-export * from "./parser/sections.mjs";
-export * from "./parser/text.mjs";
-export * from "./parser/doc.mjs";
-export * from "./parser/flow.mjs";
+export { parseTestFile } from "./parser/flow.mjs";
+export { parseApiDoc } from "./parser/doc.mjs";
