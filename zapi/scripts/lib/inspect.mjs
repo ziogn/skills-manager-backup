@@ -2,6 +2,8 @@ import fs from "node:fs/promises";
 import path from "node:path";
 import { listResults } from "./results.mjs";
 import { parseJson, stringifyJson } from "./json.mjs";
+import { isFile } from "./fs-utils.mjs";
+import { readMeta } from "./meta.mjs";
 
 /**
  * report 子命令：读取 HTML 报告里内嵌的结构化数据，打印步骤、断言与响应摘要。
@@ -11,7 +13,7 @@ import { parseJson, stringifyJson } from "./json.mjs";
 
 const DATA_RE = /<script type="application\/json" id="zapi-data">([\s\S]*?)<\/script>/;
 
-export class ReportError extends Error {
+class ReportError extends Error {
   constructor(message) {
     super(message);
     this.name = "ReportError";
@@ -55,31 +57,6 @@ async function resolveReportPath({ target, file }) {
   throw new ReportError(
     `报告不存在：${candidate}（可用：${items.map((item) => item.name).join("、")}）`,
   );
-}
-
-async function isFile(target) {
-  try {
-    const stat = await fs.stat(target);
-    return stat.isFile();
-  } catch {
-    return false;
-  }
-}
-
-/** 旧版报告没有内嵌数据，只能从 meta 标签里读摘要。 */
-function readMeta(html) {
-  const meta = (name) => {
-    const pattern = new RegExp(`<meta\\s+name="${name}"\\s+content="([^"]*)"`, "i");
-    const match = pattern.exec(html);
-    return match ? match[1] : null;
-  };
-  const title = /<title>([^<]*)<\/title>/i.exec(html);
-  return {
-    flow: title ? title[1].replace(/\s*·\s*接口测试报告\s*$/, "") : null,
-    status: meta("zapi:status"),
-    summaryText: meta("zapi:summary"),
-    generatedAt: meta("zapi:generated-at"),
-  };
 }
 
 /** 文本摘要：默认只展开失败断言与失败操作，--assertions/--body 可展开全部。 */

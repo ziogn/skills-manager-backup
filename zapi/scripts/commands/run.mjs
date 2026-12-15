@@ -1,13 +1,13 @@
 import path from "node:path";
 import { runTestFile, checkTestFile, collectSteps, summarize, persistParams } from "../lib/runner.mjs";
-import { writeReport, VERSION, pickOverrides } from "../lib/report.mjs";
-import { loadReport, formatReportText, countAssertions } from "../lib/inspect.mjs";
+import { writeReport, serializeStep } from "../lib/report.mjs";
+import { countAssertions } from "../lib/inspect.mjs";
 import { TestFileError } from "../lib/parser.mjs";
 import { UsageError, parseArgs } from "./args.mjs";
 import { displayPath } from "./format.mjs";
 
 export async function cmdRun(args) {
-  const { positional, flags } = parseArgs(args);
+  const { positional, flags } = parseArgs(args, { command: "run" });
   const target = positional[0];
   if (!target) {
     throw new UsageError("run 需要 Markdown 文件路径，例如：run examples/user-flow.md");
@@ -115,52 +115,7 @@ export async function cmdRun(args) {
           report: reportPath,
           paramsPersisted: persisted,
           summary,
-          steps: steps.map((step) => ({
-            section: step.section,
-            number: step.number,
-            name: step.name,
-            kind: step.kind || "interface",
-            doc: step.doc || null,
-            overrides: pickOverrides(step),
-            method: step.method,
-            url: step.url,
-            branch: (step.branch || []).map((ref) => ({
-              number: ref.number,
-              expected: Boolean(ref.expected),
-            })),
-            conditionResult:
-              step.conditionResult === true ? true : step.conditionResult === false ? false : null,
-            conditions: (step.conditions || []).map((item) => ({
-              number: item.number,
-              expr: item.expr,
-              message: item.message || "",
-              passed: Boolean(item.passed),
-              valueText: item.valueText ?? null,
-              error: item.error || null,
-            })),
-            skippedReason: step.skippedReason || null,
-            status: step.status,
-            durationMs: step.durationMs,
-            error: step.error,
-            responseCode: step.response ? step.response.code : null,
-            assertions: (step.assertions || []).map((item) => ({
-              expr: item.expr,
-              message: item.message,
-              origin: item.origin || null,
-              passed: Boolean(item.passed),
-              error: item.error || null,
-            })),
-            failedOps: [...(step.preOps || []), ...(step.postOps || [])]
-              .filter((op) => !op.passed)
-              .map((op) => ({
-                number: op.number,
-                op: op.op,
-                source: op.source,
-                origin: op.origin || null,
-                message: op.message || "",
-                error: op.error || null,
-              })),
-          })),
+          steps: steps.map((step) => serializeStep(step, { full: false })),
         },
         null,
         2,

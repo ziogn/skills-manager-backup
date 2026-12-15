@@ -3,7 +3,7 @@ import { UsageError, parseArgs } from "./args.mjs";
 import { formatDisplayTime, formatSize, printTable } from "./format.mjs";
 
 export async function cmdResults(args) {
-  const { positional, flags } = parseArgs(args);
+  const { positional, flags } = parseArgs(args, { command: "results" });
   const target = positional[0];
   if (!target) {
     throw new UsageError("results 需要 Markdown 文件路径，例如：results examples/user-flow.md");

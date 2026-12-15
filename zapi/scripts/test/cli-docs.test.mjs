@@ -4,7 +4,8 @@ import { spawnSync } from "node:child_process";
 import fs from "node:fs/promises";
 import path from "node:path";
 import { fileURLToPath } from "node:url";
-import { renderReport } from "../lib/report.mjs";
+import { renderReport, buildReportData, serializeStep } from "../lib/report.mjs";
+import { ALL_FLAGS, COMMAND_FLAGS } from "../commands/args.mjs";
 
 const CLI = fileURLToPath(new URL("../zapi.mjs", import.meta.url));
 const ROOT = path.resolve(fileURLToPath(new URL("../..", import.meta.url)));
@@ -76,4 +77,62 @@ test("报告 HTML 的步骤区与内嵌 JSON 同源：L 步骤都在，覆盖项
   assert.match(html, /<h2><span class="step-no">测试流程 1\.<\/span> 查询用户详情<\/h2>/);
   assert.match(html, /覆盖 2 项/);
   assert.match(html, /title="覆盖参数：id、token"/);
+});
+
+test("run --json 与报告内嵌数据共用一份步骤字段映射", async () => {
+  const step = {
+    section: "测试流程",
+    number: 1,
+    name: "查询用户详情",
+    kind: "interface",
+    method: "GET",
+    url: "{baseUrl}/api/users/1",
+    durationMs: 7,
+    status: "passed",
+    assertions: [{ expr: "response.code == 200", message: "ok", passed: true }],
+    conditions: [],
+    preOps: [],
+    postOps: [],
+    request: { method: "GET", url: "http://127.0.0.1/api/users/1", headers: {}, path: {}, query: {}, body: null, bodyType: "json" },
+    response: { code: 200, statusText: "OK", headers: {}, body: { code: 0 }, durationMs: 6 },
+  };
+  const full = serializeStep(step);
+  const slim = serializeStep(step, { full: false });
+  for (const key of Object.keys(slim)) {
+    if (key === "responseCode" || key === "failedOps") continue;
+    assert.ok(key in full, `run --json 的字段 ${key} 也要出现在报告内嵌数据里`);
+  }
+  assert.equal("request" in slim || "response" in slim || "preOps" in slim, false, "run --json 不该带请求响应明细");
+  assert.equal(slim.responseCode, 200);
+  assert.deepEqual(slim.failedOps, []);
+  const embedded = buildReportData({ flow: { ast: { title: "T" }, absPath: "/tmp/t.md" }, steps: [step], summary: { total: 1, passed: 1, failed: 0, skipped: 0 } });
+  assert.deepEqual(embedded.steps[0], full, "报告内嵌步骤必须与 serializeStep 输出逐字段一致");
+  const runSource = await fs.readFile(path.resolve(ROOT, "scripts/commands/run.mjs"), "utf8");
+  assert.match(runSource, /serializeStep\(step, \{ full: false \}\)/, "run --json 必须复用 serializeStep");
+  assert.equal(runSource.includes("section: step.section"), false, "run.mjs 不该再手写一份字段映射");
+});
+
+test("每个子命令只接受自己文档里列出的选项", () => {
+  const commands = usageCommands(usage());
+  assert.deepEqual(Object.keys(COMMAND_FLAGS).sort(), [...commands].sort(), "COMMAND_FLAGS 与 --help 的子命令要一一对应");
+  for (const [command, flags] of Object.entries(COMMAND_FLAGS)) {
+    for (const flag of flags) assert.ok(ALL_FLAGS.has(flag), `${command} 登记的 --${flag} 不在全局选项表里`);
+  }
+  const known = new Set(Object.values(COMMAND_FLAGS).flat());
+  const help = usage();
+  for (const flag of ALL_FLAGS) {
+    assert.ok(known.has(flag), `全局选项 --${flag} 没有任何子命令认领`);
+    assert.ok(help.includes(`--${flag}`), `USAGE 没有列出 --${flag}`);
+  }
+  const cases = [
+    [["new", "x.md", "--json"], /选项 --json 不能用于 new 子命令/],
+    [["results", "x.md", "--timeout", "500"], /选项 --timeout 不能用于 results 子命令/],
+    [["set", "--prune"], /选项 --prune 不能用于 set 子命令/],
+    [["report", "x.md", "--force"], /选项 --force 不能用于 report 子命令/],
+  ];
+  for (const [argv, expected] of cases) {
+    const result = spawnSync(process.execPath, [CLI, ...argv], { encoding: "utf8" });
+    assert.equal(result.status, 2, `${argv.join(" ")} 应退出 2`);
+    assert.match(result.stderr, expected);
+  }
 });

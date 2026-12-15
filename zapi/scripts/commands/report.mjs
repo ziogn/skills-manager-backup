@@ -1,9 +1,9 @@
-import { loadReport, formatReportText, countAssertions } from "../lib/inspect.mjs";
+import { loadReport, formatReportText } from "../lib/inspect.mjs";
 import { stringifyJson } from "../lib/json.mjs";
 import { UsageError, parseArgs } from "./args.mjs";
 
 export async function cmdReport(args) {
-  const { positional, flags } = parseArgs(args);
+  const { positional, flags } = parseArgs(args, { command: "report" });
   const target = positional[0];
   if (!target) {
     throw new UsageError("report 需要 Markdown 或 HTML 路径，例如：report examples/user-flow.md");

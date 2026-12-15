@@ -1,7 +1,7 @@
 import path from "node:path";
 import { API_DOC_SECTION_NAMES, PARAM_TABLE_HEADER, TYPE_ALIASES } from "./sections.mjs";
 import { TestFileError } from "./errors.mjs";
-import { parseCodeBlock, parseUrl, parseAssertions, parseOps } from "./flow.mjs";
+import { parseCodeBlock, parseUrl, parseAssertions, parseOps } from "./blocks.mjs";
 import { stripComments, collectHeadings, buildTree, contentLines, splitTableRow, normalizeHeading } from "./text.mjs";
 
 export function parseApiDoc(text, filePath) {
@@ -171,7 +171,7 @@ function normalizeRequired(value) {
   return null;
 }
 
-export function parseParamType(value, file, line) {
+function parseParamType(value, file, line) {
   const type = normalizeParamType(value);
   if (!type) {
     throw new TestFileError(
@@ -182,7 +182,7 @@ export function parseParamType(value, file, line) {
   return type;
 }
 
-export function parseRequired(value, file, line) {
+function parseRequired(value, file, line) {
   const required = normalizeRequired(value);
   if (required === null) {
     throw new TestFileError(`「是否必填」只能是 是/否，实际是「${value}」`, { file, line });

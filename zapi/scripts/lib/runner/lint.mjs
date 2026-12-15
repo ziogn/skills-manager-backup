@@ -8,7 +8,7 @@ import { resolveUploadPath } from "./http.mjs";
 import { resolveStepDocs } from "./doc.mjs";
 import { enterFlow } from "./context.mjs";
 
-export const LINT_RULES = [
+const LINT_RULES = [
   {
     pattern: /\.size\b/,
     message: (expr) =>
@@ -16,7 +16,7 @@ export const LINT_RULES = [
   },
 ];
 
-export function lintSteps(steps, absPath, ctx) {
+function lintSteps(steps, absPath, ctx) {
   for (const step of steps) {
     const groups = [
       ["断言", step.assertions || []],
@@ -47,7 +47,7 @@ export function lintSteps(steps, absPath, ctx) {
  * 断言/条件/操作按 JS 直接求值，不做模板替换，所以不参与引用检查。
  */
 
-export function stepRefSources(step) {
+function stepRefSources(step) {
   const sources = [];
   // 引用接口文档的步骤，url 来自文档，行号也是文档里的行号。
   if (step.url) sources.push({ text: step.url.raw, line: step.url.line, file: step.doc ? step.doc.path : null });
@@ -60,11 +60,11 @@ export function stepRefSources(step) {
   return sources;
 }
 
-export const STEP_REF_RE = /\{(\d+)\.([^{}]*)\}/g;
+const STEP_REF_RE = /\{(\d+)\.([^{}]*)\}/g;
 
 /** 静态检查 {N.response...} 引用：越界、前向引用、指向条件步骤都只会在运行时才炸。 */
 
-export function lintStepRefs(steps, absPath, ctx) {
+function lintStepRefs(steps, absPath, ctx) {
   const byNumber = new Map(steps.map((step) => [step.number, step]));
   for (const step of steps) {
     for (const source of stepRefSources(step)) {
@@ -94,7 +94,7 @@ export function lintStepRefs(steps, absPath, ctx) {
   }
 }
 
-export function addWarning(ctx, warning) {
+function addWarning(ctx, warning) {
   if (!ctx.warnings) ctx.warnings = [];
   if (!ctx.warningKeys) ctx.warningKeys = new Set();
   const key = `${warning.file}:${warning.line}:${warning.expr}`;
@@ -146,7 +146,7 @@ async function checkTestText(text, absPath, ctx = { stack: [] }) {
 
 /** 静态校验 file 类型 param 参数指向的文件是否存在；含 {模板} 的路径留到运行时再解析。 */
 
-export async function checkUploads(steps) {
+async function checkUploads(steps) {
   const uploads = [];
   for (const step of steps) {
     for (const row of step.form || []) {

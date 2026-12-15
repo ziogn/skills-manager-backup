@@ -1,10 +1,10 @@
 import process from "node:process";
-import { findApiConfig, setConfigValue, CONFIG_KEYS, CONFIG_KEY_HINTS, CONFIG_EXAMPLE } from "../lib/config.mjs";
+import { findApiConfig, setConfigValue, CONFIG_KEYS, CONFIG_KEY_HINTS } from "../lib/config.mjs";
 import { UsageError, parseArgs } from "./args.mjs";
 import { dirExists } from "./scaffold.mjs";
 
 export async function cmdSet(args) {
-  const { positional, flags } = parseArgs(args);
+  const { positional, flags } = parseArgs(args, { command: "set" });
   const [name, ...rest] = positional;
   if (!name) {
     const config = await findApiConfig({ cwd: process.cwd() });

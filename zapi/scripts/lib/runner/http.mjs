@@ -205,7 +205,7 @@ export function encodeForm(form) {
 
 /** 组装 multipart/form-data：普通参数按文本字段，file 类型参数读文件后按文件字段。 */
 
-export async function buildFormData(request) {
+async function buildFormData(request) {
   const form = new FormData();
   const fileNames = new Set((request.files || []).map((item) => item.name));
   const walk = (prefix, dotted, value) => {
@@ -231,7 +231,7 @@ export async function buildFormData(request) {
   return form;
 }
 
-export function hasHeader(headers, name) {
+function hasHeader(headers, name) {
   const target = name.toLowerCase();
   return Object.keys(headers).some((key) => key.toLowerCase() === target);
 }

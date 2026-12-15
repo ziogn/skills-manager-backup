@@ -4,7 +4,7 @@ import os from "node:os";
 import { fileURLToPath } from "node:url";
 
 export const CLI = fileURLToPath(new URL("../zapi.mjs", import.meta.url));
-export const FENCE = "```";
+const FENCE = "```";
 export const PARAM_HEADER = "| 参数名 | 参数类型 | 是否必填 | 参数描述 | 参数示例 |\n| - | - | - | - | - |";
 
 export function apiDocText({ order = null, form = "无", body = "无" } = {}) {
@@ -84,7 +84,7 @@ ${body}
 `;
 }
 
-export function uploadFlowText(docName) {
+function uploadFlowText(docName) {
   return `# upload-flow
 
 ## 公共参数声明
@@ -116,7 +116,7 @@ export async function makeUploadProject(docText) {
   return { root, flowPath };
 }
 
-export function overrideDocText({ headers = "无", form = "无", body = "无" } = {}) {
+function overrideDocText({ headers = "无", form = "无", body = "无" } = {}) {
   return `# 创建订单
 
 ## url
@@ -168,7 +168,7 @@ ${FENCE}
 `;
 }
 
-export function overrideFlowText(section) {
+function overrideFlowText(section) {
   return `# override-flow
 
 ## 公共参数声明
@@ -259,4 +259,15 @@ export async function makeConditionProject(steps) {
   const flowPath = path.join(root, "condition-flow.md");
   await fs.writeFile(flowPath, conditionFlowText(steps));
   return { root, flowPath };
+}
+
+/** 递归列出目录下的所有文件绝对路径（自己走目录，不依赖 fs.readdir 的 recursive 与 Dirent.parentPath，Node 18 也能跑）。 */
+export async function walkFiles(root) {
+  const out = [];
+  for (const entry of await fs.readdir(root, { withFileTypes: true })) {
+    const full = path.join(root, entry.name);
+    if (entry.isDirectory()) out.push(...(await walkFiles(full)));
+    else if (entry.isFile()) out.push(full);
+  }
+  return out;
 }

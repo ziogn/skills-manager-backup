@@ -85,12 +85,7 @@ function resolveFlowTarget({ target, name, defaultDir, parsed }) {
     }
     return { absPath: path.resolve(withExt), usedDefaultDir: false };
   }
-  if (!defaultDir) {
-    throw new Error(
-      'new 需要目标路径，例如：new examples/order-flow.md "1. 登录 POST /api/auth/login"；' +
-        "也可以先 set autoTestPath，再只写流程描述：new \"1. 登录 POST /api/auth/login\"",
-    );
-  }
+  if (!defaultDir) throw new Error("createFlow 需要 target 或 defaultDir（NEW_NO_TARGET）");
   const base = sanitizeName(name) || deriveName(parsed) || "test-flow";
   return { absPath: path.resolve(defaultDir, `${base}.md`), usedDefaultDir: true };
 }

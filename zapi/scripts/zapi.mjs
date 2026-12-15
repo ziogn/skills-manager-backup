@@ -50,7 +50,6 @@ const USAGE = `zapi — 把 Markdown 接口测试流程跑成 HTML 响应报告
 
 退出码：0 成功；1 有步骤失败（report 读到失败报告同样返回 1）；2 用法/解析/配置错误`;
 
-
 async function main(argv) {
   const [command, ...rest] = argv;
   if (!command || command === "-h" || command === "--help" || command === "help") {
@@ -73,7 +72,6 @@ async function main(argv) {
   if (command === "report") return cmdReport(rest);
   throw new UsageError(`未知子命令：${command}`);
 }
-
 
 main(process.argv.slice(2))
   .then((code) => {

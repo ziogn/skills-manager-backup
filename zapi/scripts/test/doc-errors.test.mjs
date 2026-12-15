@@ -4,6 +4,8 @@ import fs from "node:fs/promises";
 import path from "node:path";
 import { fileURLToPath } from "node:url";
 
+import { walkFiles } from "./helpers.mjs";
+
 const ROOT = path.resolve(fileURLToPath(new URL("../..", import.meta.url)));
 
 /** 只是症状描述、没有固定文案的行，不参与文案比对。 */
@@ -20,12 +22,9 @@ function cells(line) {
 test("troubleshooting.md 的每条报错文案都能在源码里找到", async () => {
   const doc = await fs.readFile(path.resolve(ROOT, "references/troubleshooting.md"), "utf8");
   const scriptsDir = path.resolve(ROOT, "scripts");
-  const entries = await fs.readdir(scriptsDir, { recursive: true, withFileTypes: true });
-  const rels = ["zapi.mjs"].concat(
-    entries
-      .filter((entry) => entry.isFile() && entry.name.endsWith(".mjs"))
-      .map((entry) => path.relative(scriptsDir, path.resolve(entry.parentPath, entry.name))),
-  );
+  const rels = (await walkFiles(scriptsDir))
+    .filter((full) => full.endsWith(".mjs"))
+    .map((full) => path.relative(scriptsDir, full));
   const sources = await Promise.all(rels.map((rel) => fs.readFile(path.join(scriptsDir, rel), "utf8")));
   const haystack = sources.join("\n");
   const missing = [];

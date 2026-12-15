@@ -2,7 +2,7 @@ import fs from "node:fs/promises";
 import { parseApiDoc, TestFileError } from "../parser.mjs";
 import { requireApiConfig, assertApiDir, resolveDocPath } from "../config.mjs";
 
-export async function getApiConfig(ctx, flowAbsPath) {
+async function getApiConfig(ctx, flowAbsPath) {
   if (ctx.apiConfig !== undefined) return ctx.apiConfig;
   const config = await requireApiConfig({ cwd: ctx.cwd || process.cwd(), flowFile: flowAbsPath });
   await assertApiDir(config);
@@ -10,7 +10,7 @@ export async function getApiConfig(ctx, flowAbsPath) {
   return config;
 }
 
-export async function loadApiDoc(docPath, ctx, ref) {
+async function loadApiDoc(docPath, ctx, ref) {
   if (!ctx.docCache) ctx.docCache = new Map();
   if (ctx.docCache.has(docPath)) return ctx.docCache.get(docPath);
   let text;
@@ -100,7 +100,7 @@ export function mergeStepWithDoc(step, doc) {
  * 文档有、流程没有的行原样保留；流程里文档没有的参数名追加到末尾。
  */
 
-export function mergeRows(docRows, flowRows, label, step) {
+function mergeRows(docRows, flowRows, label, step) {
   const rows = (docRows || []).map((row) => ({ ...row }));
   const replaced = [];
   const added = [];
@@ -128,7 +128,7 @@ export function mergeRows(docRows, flowRows, label, step) {
 
 /** 汇总各参数段的覆盖情况，供报告标注；没有覆盖时返回 null。 */
 
-export function buildOverridesInfo(sections) {
+function buildOverridesInfo(sections) {
   const info = { total: 0, replaced: [], added: [], sections: {} };
   for (const [key, value] of Object.entries(sections)) {
     info.sections[key] = { replaced: value.replaced, added: value.added };

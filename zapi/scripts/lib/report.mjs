@@ -7,7 +7,7 @@ import { stringifyJson, scalarText } from "./json.mjs";
 const HERE = path.dirname(fileURLToPath(import.meta.url));
 const pkg = JSON.parse(readFileSync(path.resolve(HERE, "../package.json"), "utf8"));
 export const VERSION = pkg.version;
-export const DEFAULT_TEMPLATE = path.resolve(HERE, "../../templates/response.html");
+const DEFAULT_TEMPLATE = path.resolve(HERE, "../../templates/response.html");
 
 const REQUIRED_PLACEHOLDERS = [
   "FLOW_TITLE",
@@ -52,9 +52,69 @@ export async function renderReport({ flow, steps, summary, generatedAt = new Dat
 }
 
 /**
- * 报告内嵌的结构化数据：report 子命令直接读它，不必解析 HTML。
- * 只保留可 JSON 序列化的字段，避免把运行时对象（如 FormData）写进报告。
+ * 步骤的 JSON 字段映射：报告内嵌数据（full=true）与 run --json（full=false）共用，
+ * 新增字段只改这里，避免两处漂移。full=false 时省略请求/响应明细与大字段，
+ * 改给 responseCode 与 failedOps 两个摘要字段。
  */
+export function serializeStep(step, { full = true } = {}) {
+  const data = {
+    section: step.section,
+    number: step.number,
+    name: step.name,
+    kind: step.kind || "interface",
+    doc: step.doc || null,
+    overrides: pickOverrides(step),
+    method: step.method,
+    methodInferred: Boolean(step.methodInferred),
+    url: step.url,
+    branch: (step.branch || []).map((ref) => ({
+      number: ref.number,
+      expected: Boolean(ref.expected),
+    })),
+    conditions: (step.conditions || []).map((item) => ({
+      number: item.number,
+      expr: item.expr,
+      message: item.message || "",
+      source: item.source || item.expr,
+      passed: Boolean(item.passed),
+      valueText: item.valueText ?? null,
+      error: item.error || null,
+    })),
+    conditionResult:
+      step.conditionResult === true ? true : step.conditionResult === false ? false : null,
+    skippedReason: step.skippedReason || null,
+    durationMs: step.durationMs,
+    status: step.status,
+    error: step.error || null,
+    assertions: (step.assertions || []).map((item) => ({
+      expr: item.expr,
+      message: item.message,
+      origin: item.origin || null,
+      passed: Boolean(item.passed),
+      error: item.error || null,
+    })),
+  };
+  if (full) {
+    data.request = step.request || null;
+    data.response = step.response || null;
+    data.preOps = (step.preOps || []).map(serializeOp);
+    data.postOps = (step.postOps || []).map(serializeOp);
+    return data;
+  }
+  data.responseCode = step.response ? step.response.code : null;
+  data.failedOps = [...(step.preOps || []), ...(step.postOps || [])]
+    .filter((op) => !op.passed)
+    .map((op) => ({
+      number: op.number,
+      op: op.op,
+      source: op.source,
+      origin: op.origin || null,
+      message: op.message || "",
+      error: op.error || null,
+    }));
+  return data;
+}
+
 /**
  * 取步骤的覆盖汇总：合并后的信息可能在 overridesInfo，也可能已挂在 overrides 上；
  * 只有带 total 的对象才算汇总（parser 阶段的 overrides 是原始表格数组）。
@@ -64,6 +124,10 @@ export function pickOverrides(step) {
   return info && typeof info.total === "number" ? info : null;
 }
 
+/**
+ * 报告内嵌的结构化数据：report 子命令直接读它，不必解析 HTML。
+ * 只保留可 JSON 序列化的字段，避免把运行时对象（如 FormData）写进报告。
+ */
 export function buildReportData({ flow, steps, summary, generatedAt = new Date() }) {
   return {
     version: VERSION,
@@ -72,47 +136,7 @@ export function buildReportData({ flow, steps, summary, generatedAt = new Date()
     generatedAt: formatDateTime(generatedAt),
     status: summary.failed > 0 ? "failed" : "passed",
     summary,
-    steps: steps.map((step) => ({
-      section: step.section,
-      number: step.number,
-      name: step.name,
-      kind: step.kind || "interface",
-      doc: step.doc || null,
-      overrides: pickOverrides(step),
-      method: step.method,
-      methodInferred: Boolean(step.methodInferred),
-      url: step.url,
-      branch: (step.branch || []).map((ref) => ({
-        number: ref.number,
-        expected: Boolean(ref.expected),
-      })),
-      conditions: (step.conditions || []).map((item) => ({
-        number: item.number,
-        expr: item.expr,
-        message: item.message || "",
-        source: item.source || item.expr,
-        passed: Boolean(item.passed),
-        valueText: item.valueText ?? null,
-        error: item.error || null,
-      })),
-      conditionResult:
-        step.conditionResult === true ? true : step.conditionResult === false ? false : null,
-      skippedReason: step.skippedReason || null,
-      durationMs: step.durationMs,
-      status: step.status,
-      error: step.error || null,
-      request: step.request || null,
-      response: step.response || null,
-      assertions: (step.assertions || []).map((item) => ({
-        expr: item.expr,
-        message: item.message,
-        origin: item.origin || null,
-        passed: Boolean(item.passed),
-        error: item.error || null,
-      })),
-      preOps: (step.preOps || []).map(serializeOp),
-      postOps: (step.postOps || []).map(serializeOp),
-    })),
+    steps: steps.map((step) => serializeStep(step)),
   };
 }
 
@@ -153,7 +177,7 @@ export async function writeReport({ flow, steps, summary, generatedAt = new Date
   return file;
 }
 
-export function fillTemplate(template, vars) {
+function fillTemplate(template, vars) {
   const seen = new Set();
   const out = template.replace(/\{\{([A-Z0-9_]+)\}\}/g, (match, key) => {
     if (!(key in vars)) throw new Error(`HTML 模板占位符 {{ ${key} }} 没有对应值`);
@@ -167,12 +191,12 @@ export function fillTemplate(template, vars) {
   return out;
 }
 
-export function formatTimestamp(date = new Date()) {
+function formatTimestamp(date = new Date()) {
   const pad = (value) => String(value).padStart(2, "0");
   return `${date.getFullYear()}${pad(date.getMonth() + 1)}${pad(date.getDate())}${pad(date.getHours())}${pad(date.getMinutes())}${pad(date.getSeconds())}`;
 }
 
-export function formatDateTime(date = new Date()) {
+function formatDateTime(date = new Date()) {
   const pad = (value) => String(value).padStart(2, "0");
   return `${date.getFullYear()}-${pad(date.getMonth() + 1)}-${pad(date.getDate())} ${pad(date.getHours())}:${pad(date.getMinutes())}:${pad(date.getSeconds())}`;
 }

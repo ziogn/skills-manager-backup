@@ -4,15 +4,8 @@ import { spawnSync } from "node:child_process";
 import fs from "node:fs/promises";
 import os from "node:os";
 import path from "node:path";
-import { fileURLToPath } from "node:url";
-import { parseApiDoc, parseTestFile, TestFileError } from "../lib/parser.mjs";
-import { resolveTemplate } from "../lib/dsl.mjs";
-import { findApiConfig, requireApiConfig, resolveDocPath, setConfigValue } from "../lib/config.mjs";
-import { mergeStepWithDoc, persistParams, runTestFile, summarize } from "../lib/runner.mjs";
-import { renderReport } from "../lib/report.mjs";
-import { isRawNumber, parseJson, stringifyJson } from "../lib/json.mjs";
-import { apiDocFileName } from "../lib/scaffold.mjs";
-import { CLI, FENCE, PARAM_HEADER, apiDocText, makeTempProject, uploadDocText, uploadFlowText, makeUploadProject, overrideDocText, overrideFlowText, makeOverrideProject, captureFetch, conditionFlowText, flagFetch, makeConditionProject } from "./helpers.mjs";
+
+import { CLI, PARAM_HEADER, apiDocText, makeTempProject, uploadDocText, makeUploadProject, makeOverrideProject, makeConditionProject } from "./helpers.mjs";
 
 test("--check reports doc references and fails without config.json", async () => {
   const root = await makeTempProject();

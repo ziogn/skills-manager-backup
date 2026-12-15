@@ -5,6 +5,8 @@ import fs from "node:fs/promises";
 import path from "node:path";
 import { fileURLToPath } from "node:url";
 
+import { walkFiles } from "./helpers.mjs";
+
 const CLI = fileURLToPath(new URL("../zapi.mjs", import.meta.url));
 const ROOT = path.resolve(fileURLToPath(new URL("../..", import.meta.url)));
 
@@ -79,9 +81,9 @@ test("占位符表、模板与校验器三方一致", async () => {
 test("模块表、目录树与真实脚本文件一致", async () => {
   const scripts = path.resolve(ROOT, "scripts");
   const actual = new Set();
-  for (const entry of await fs.readdir(scripts, { recursive: true, withFileTypes: true })) {
-    if (!entry.isFile() || !entry.name.endsWith(".mjs")) continue;
-    const rel = path.relative(scripts, path.join(entry.parentPath ?? scripts, entry.name)).split(path.sep).join("/");
+  for (const full of await walkFiles(scripts)) {
+    if (!full.endsWith(".mjs")) continue;
+    const rel = path.relative(scripts, full).split(path.sep).join("/");
     if (rel.startsWith("test/")) continue;
     actual.add(rel);
   }

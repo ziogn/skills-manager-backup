@@ -2,21 +2,21 @@ import fs from "node:fs/promises";
 import path from "node:path";
 import process from "node:process";
 import { createFlow, createApiDoc } from "../lib/scaffold.mjs";
-import { findApiConfig, setConfigValue, CONFIG_KEYS, CONFIG_KEY_HINTS, CONFIG_EXAMPLE } from "../lib/config.mjs";
+import { findApiConfig, CONFIG_EXAMPLE } from "../lib/config.mjs";
 import { TestFileError } from "../lib/parser.mjs";
 import { UsageError, parseArgs } from "./args.mjs";
 
+/** new 缺目标路径时的唯一文案：设置默认目录与显式传 path 两种写法都覆盖。 */
+const NEW_NEEDS_TARGET =
+  'new 需要目标路径，例如：new examples/order-flow.md "1. 登录 POST /api/auth/login"；' +
+  '只想按流程描述建文件时，先 set autoTestPath "tests/api"，再执行 new "1. 登录 POST /api/auth/login"';
+
 export async function cmdNew(args) {
-  const { positional, flags } = parseArgs(args);
+  const { positional, flags } = parseArgs(args, { command: "new" });
   const config = await findApiConfig({ cwd: process.cwd() });
   const autoTestDir = config ? config.autoTestDir : null;
   const { target, description } = splitNewArgs(positional, autoTestDir);
-  if (!target && !autoTestDir) {
-    throw new UsageError(
-      'new 需要目标路径，例如：new examples/order-flow.md "1. 登录 POST /api/auth/login"；' +
-        '也可以先 set autoTestPath，再只写流程描述：new "1. 登录 POST /api/auth/login"',
-    );
-  }
+  if (!target && !autoTestDir) throw new UsageError(NEW_NEEDS_TARGET);
   const result = await createFlow({
     target,
     description,
@@ -46,16 +46,11 @@ export async function cmdNew(args) {
  * - 设置了 autoTestPath：第一个参数像路径（.md、含目录、./ 开头）才当 path，
  *   否则整串当流程描述，文件落到 autoTestPath，文件名取第一个接口步骤名或 --name。
  */
-export function splitNewArgs(positional, autoTestDir) {
+function splitNewArgs(positional, autoTestDir) {
   if (positional.length === 0) return { target: null, description: "" };
   const first = positional[0];
   if (!autoTestDir) {
-    if (looksLikeDescriptionStart(first)) {
-      throw new UsageError(
-        'new 需要目标路径：new <path> "1. 登录 POST /api/auth/login"；' +
-          '如果只想写流程描述，请先设置默认目录：set autoTestPath "tests/api"',
-      );
-    }
+    if (looksLikeDescriptionStart(first)) throw new UsageError(NEW_NEEDS_TARGET);
     return { target: first, description: joinDescription(positional.slice(1)) };
   }
   // 描述行优先判断：像「1. 登录 POST /api/auth/login」这种带斜杠的描述不能被当成路径。
@@ -65,7 +60,7 @@ export function splitNewArgs(positional, autoTestDir) {
   return { target: first, description: joinDescription(positional.slice(1)) };
 }
 
-export function looksLikePath(value) {
+function looksLikePath(value) {
   if (!value) return false;
   if (/\.md$/i.test(value)) return true;
   if (value.includes("/") || value.includes("\\")) return true;
@@ -73,11 +68,11 @@ export function looksLikePath(value) {
   return path.isAbsolute(value);
 }
 
-export function looksLikeDescriptionStart(value) {
+function looksLikeDescriptionStart(value) {
   return /^\d+[.、)]/.test(value) || /^前置(?:条件)?\s*[:：]/.test(value);
 }
 
-export function joinDescription(parts) {
+function joinDescription(parts) {
   if (parts.length === 0) return "";
   if (parts.length === 1) return parts[0];
   // 未加引号时 shell 会把「1. 登录 POST /api/x」拆成多个参数，用空格拼回一行；
@@ -97,7 +92,7 @@ export async function dirExists(target) {
 }
 
 export async function cmdNewDoc(args) {
-  const { positional, flags } = parseArgs(args);
+  const { positional, flags } = parseArgs(args, { command: "new-doc" });
   const target = positional[0];
   const url = typeof flags.url === "string" ? flags.url : null;
   if (!target && !url) {

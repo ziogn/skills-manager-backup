@@ -2,6 +2,7 @@ import fs from "node:fs/promises";
 import path from "node:path";
 
 import { TestFileError } from "./parser.mjs";
+import { isFile } from "./fs-utils.mjs";
 
 /**
  * 项目配置：项目根目录 .zapi/config.json
@@ -9,23 +10,14 @@ import { TestFileError } from "./parser.mjs";
  * 两个路径都相对 config.json 所在目录解析。
  */
 
-export const CONFIG_DIR = ".zapi";
-export const CONFIG_FILE = "config.json";
+const CONFIG_DIR = ".zapi";
+const CONFIG_FILE = "config.json";
 export const CONFIG_EXAMPLE = '{"apiPath": "docs/apiCollects", "autoTestPath": "tests/api"}';
 export const CONFIG_KEYS = ["apiPath", "autoTestPath"];
 export const CONFIG_KEY_HINTS = {
   apiPath: "接口文档目录：new-doc 只写文件名时的落点，流程里「> xxx.md」的解析基准",
   autoTestPath: "测试流程默认目录：new 只给流程描述（或只给文件名）时的落点",
 };
-
-async function isFile(target) {
-  try {
-    const stat = await fs.stat(target);
-    return stat.isFile();
-  } catch {
-    return false;
-  }
-}
 
 function normalizePathValue(value) {
   return typeof value === "string" ? value.trim() : "";

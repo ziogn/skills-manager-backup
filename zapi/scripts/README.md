@@ -155,11 +155,14 @@ node --test scripts/test/*.test.mjs
 | `commands/results.mjs` | `results` 子命令：列历史报告、`--prune` |
 | `commands/report.mjs` | `report` 子命令：读回内嵌数据并格式化 |
 | `lib/parser.mjs` | 解析入口（barrel）：`parser/` 下的模块统一从这里导出 |
-| `lib/parser/flow.mjs` | 流程与步骤解析：章节、编号、DSL 语句编译、条件步骤（`parseConditions`）与条件分支（`parseBranch`/`validateBranches`） |
+| `lib/parser/flow.mjs` | 流程与步骤解析：章节、编号、条件步骤（`parseConditions`）与条件分支（`parseBranch`/`validateBranches`） |
+| `lib/parser/blocks.mjs` | 内容块解析：url、断言、前后置操作、围栏代码块、DSL 语句（`parseStatement`），`flow` 与 `doc` 共用 |
 | `lib/parser/doc.mjs` | 接口文档解析：`parseApiDoc`、参数表格、参数类型归一 |
 | `lib/parser/text.mjs` | 文本工具：去注释、标题树、表格切分、顶层符号扫描 |
 | `lib/parser/sections.mjs` | 章节名与别名常量（`SECTION_NAMES`、`TYPE_ALIASES` 等） |
 | `lib/parser/errors.mjs` | `TestFileError`（测试文件格式错误，带文件与行号） |
+| `lib/fs-utils.mjs` | 文件系统小工具：`isFile`（`config` 与 `inspect` 共用） |
+| `lib/meta.mjs` | 旧版报告 meta 摘要：`escapeRegExp`、`readMeta`（`results` 与 `inspect` 共用） |
 | `lib/dsl.mjs` | 表达式求值（作用域含 `response`/`request`/`param`/`steps`）、`{变量}` 替换、`param` 读写 |
 | `lib/json.mjs` | 保精度 JSON：`parseJson`/`stringifyJson` 与 `JSON.stringify` 语义一致，超出安全整数范围的整数用 `RawNumber` 原样保留 |
 | `lib/runner.mjs` | 执行入口：跑流程与步骤、条件分支判定（`evaluateBranch`）与跳过、统计断言、回写公共参数；`runner/` 的模块统一从这里导出 |
@@ -215,11 +218,11 @@ node --test scripts/test/*.test.mjs
 
 ## 报告内嵌数据与 report
 
-- 每份报告末尾内嵌 `<script type="application/json" id="zapi-data">`，内容是 `buildReportData` 生成的 JSON：流程、文件、生成时间、状态、汇总（含断言数与跳过数）与每个步骤的请求/响应/断言/前后置操作结果；条件相关字段为 `kind`（`interface`/`condition`）、`branch`（`[{number,expected}]`）、`conditions`（`[{number,expr,message,source,passed,valueText,error}]`）、`conditionResult`（`true`/`false`/`null`）、`skippedReason`。
+- 每份报告末尾内嵌 `<script type="application/json" id="zapi-data">`，内容是 `buildReportData` 生成、`serializeStep` 逐步骤映射后的 JSON：流程、文件、生成时间、状态、汇总（含断言数与跳过数）与每个步骤的请求/响应/断言/前后置操作结果；条件相关字段为 `kind`（`interface`/`condition`）、`branch`（`[{number,expected}]`）、`conditions`（`[{number,expr,message,source,passed,valueText,error}]`）、`conditionResult`（`true`/`false`/`null`）、`skippedReason`。
 - 序列化时把 `<` 转成 `\u003c`，并转义 U+2028/U+2029，避免响应体里的 `</script>` 提前闭合标签。
 - 响应体、请求体与内嵌数据统一走 `lib/json.mjs` 的 `stringifyJson`，19 位 Long 等超出 `Number.MAX_SAFE_INTEGER` 的整数原样输出；`report` 用 `parseJson` 读回，不会二次舍入。
 - `report` 子命令用 `lib/inspect.mjs` 读取该数据；旧版本报告没有它时退回读 meta 标签，只给状态与汇总，并提示重新 `run`。
-- 改数据字段时同步 `lib/report.mjs` 的 `buildReportData` 与 `lib/inspect.mjs` 的 `formatReportText`；`{{DATA}}` 占位符契约不变。
+- 改步骤字段时只改 `lib/report.mjs` 的 `serializeStep`：报告内嵌数据（`full=true`）与 `run --json`（`full=false`）共用它，再同步 `lib/inspect.mjs` 的 `formatReportText`；`{{DATA}}` 占位符契约不变。
 
 ## 静态告警
 
