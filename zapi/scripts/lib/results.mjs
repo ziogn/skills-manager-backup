@@ -1,6 +1,8 @@
 import fs from "node:fs/promises";
 import path from "node:path";
 
+import { escapeRegExp, readMeta } from "./meta.mjs";
+
 /**
  * results 子命令：扫描 Markdown 文件同级 response/ 目录，按时间倒序列出历史报告。
  */
@@ -23,15 +25,16 @@ export async function listResults(mdPath) {
     const full = path.join(dir, name);
     const stat = await fs.stat(full);
     const head = (await fs.readFile(full, "utf8")).slice(0, 8192);
+    const meta = readMeta(head);
     items.push({
       name,
       path: full,
       timestamp: match[1],
       suffix: match[2] ? Number(match[2]) : 0,
       size: stat.size,
-      status: readMeta(head, "zapi:status") || "unknown",
-      summary: readMeta(head, "zapi:summary") || "",
-      generatedAt: readMeta(head, "zapi:generated-at") || "",
+      status: meta.status || "unknown",
+      summary: meta.summaryText || "",
+      generatedAt: meta.generatedAt || "",
     });
   }
   items.sort((a, b) => b.timestamp.localeCompare(a.timestamp) || b.suffix - a.suffix);
@@ -53,14 +56,4 @@ export async function pruneResults(mdPath, { keep = 1 } = {}) {
     deleted.push(item);
   }
   return { dir, stem, keep: keepCount, kept, deleted };
-}
-
-function readMeta(head, name) {
-  const pattern = new RegExp(`<meta\\s+name="${escapeRegExp(name)}"\\s+content="([^"]*)"`, "i");
-  const match = pattern.exec(head);
-  return match ? match[1] : null;
-}
-
-function escapeRegExp(text) {
-  return String(text).replace(/[.*+?^${}()|[\]\\]/g, "\\$&");
 }

@@ -1,0 +1,13 @@
+{
+  "config": [
+    {
+      "key": "可行性分析报告",
+      "supportFileType": ["markdown", "html"]
+    },
+    {
+      "key": "java代码审查报告",
+      "supportFileType": ["html"]
+    }
+  ],
+  "storagePath": "./reports.json"
+}

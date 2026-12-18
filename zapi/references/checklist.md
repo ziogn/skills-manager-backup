@@ -21,7 +21,7 @@
 
 ## 回归与配置
 
-- [ ] `node --test scripts/test/regression.test.mjs` 全部通过。
+- [ ] `node --test scripts/test/*.test.mjs` 全部通过。
 - [ ] `node scripts/zapi.mjs set autoTestPath "tests/api"` 写入配置；`set` 能列出 `apiPath`、`autoTestPath` 两项。
 - [ ] `new-doc "添加用户" --url /api/student/add --method POST` 在 `apiPath` 下生成 `添加用户-api-student-add-post.md`，`url` 段为 `POST {baseUrl}/api/student/add`。
 - [ ] 设置 `autoTestPath` 后 `new "1. 登录 POST /api/auth/login"` 在 `tests/api/` 下生成 `登录.md`；未设置时同样命令退出码 2 并提示先 `set autoTestPath`。

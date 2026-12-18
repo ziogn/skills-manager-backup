@@ -5,7 +5,7 @@
 
 import { isRawNumber } from "./json.mjs";
 
-export class DslError extends Error {
+class DslError extends Error {
   constructor(message) {
     super(message);
     this.name = "DslError";
@@ -22,18 +22,22 @@ export class UndefinedVariableError extends Error {
 
 const compiled = new Map();
 
+/**
+ * 表达式唯一的编译入口：作用域就是这四个名字，改作用域只改这里。
+ * 求值与语法校验（跑 --check 时）都走它，避免两处参数名各写一份。
+ */
+const SCOPE_KEYS = ["response", "request", "param", "steps"];
+
+export function buildExpression(expr) {
+  // eslint-disable-next-line no-new-func
+  return new Function(...SCOPE_KEYS, `"use strict"; return (${expr});`);
+}
+
 export function evaluate(expr, scope = {}) {
   try {
     let fn = compiled.get(expr);
     if (!fn) {
-      // eslint-disable-next-line no-new-func
-      fn = new Function(
-        "response",
-        "request",
-        "param",
-        "steps",
-        `"use strict"; return (${expr});`,
-      );
+      fn = buildExpression(expr);
       compiled.set(expr, fn);
     }
     return fn(scope.response ?? null, scope.request ?? null, scope.param ?? {}, scope.steps ?? {});

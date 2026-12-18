@@ -1,19 +1,10 @@
 # zapi 命令详解
 
-SKILL.md 只保留命令速查；这里是每个子命令的完整行为、边界与退出码。改命令行为时同步本文件与 `SKILL.md` 的命令速查表。
+这里是每个子命令的完整行为、边界与退出码。命令签名与选项只认 `node scripts/zapi.mjs --help`（USAGE 常量），本文件不复抄命令行；改命令行为时同步本文件与 USAGE。
 
-```bash
-node scripts/zapi.mjs new [path] [流程描述] [--force] [--name <名称>]
-node scripts/zapi.mjs new-doc <path|接口描述> [接口描述] [--url <路径>] [--method <方法>] [--force]
-node scripts/zapi.mjs set [变量名] [变量值] [--json]
-node scripts/zapi.mjs run <path> [--timeout <ms>] [--json] [--persist-params]
-node scripts/zapi.mjs run <path> --check
-node scripts/zapi.mjs results <path> [--json]
-node scripts/zapi.mjs results <path> --prune [--keep <n>]
-node scripts/zapi.mjs report <path> [--file <报告>] [--assertions] [--body] [--full] [--json]
-```
+每个子命令只接受自己用得到的选项：把 `--json` 加到 `new`、`--timeout` 加到 `results` 会报 `错误：选项 --json 不能用于 new 子命令（可用：--force、--name）` 并退出 2，不再静默忽略。
 
-未知选项直接报错（退出码 2）并给出最接近的候选，例如 `--persit-params` → `未知选项：--persit-params（是想写 --persist-params 吗？）`；开关选项不接受 `--key=value`；值选项支持 `--key=value` 与 `--key value` 两种写法。任意子命令加 `--help` 打印用法并退出 0。
+未知选项直接报错（退出码 2）并给出最接近的候选，例如 `--persit-params` → `错误：未知选项：--persit-params（是想写 --persist-params 吗？）`；开关选项不接受 `--key=value`；值选项支持 `--key=value` 与 `--key value` 两种写法。任意子命令加 `--help` 打印用法并退出 0。
 
 ## new [path] [流程描述]
 
@@ -31,7 +22,7 @@ node scripts/zapi.mjs new "1. 查询 GET /api/users" --name query-users # → te
 node scripts/zapi.mjs new ./explicit.md "1. 登录 POST /api/auth/login" # 显式路径不受影响
 ```
 
-- 文件名默认取流程描述里第一个接口步骤名（如「登录」），可用 `--name` 指定。
+- 文件名默认取流程描述里第一个接口步骤名（如「登录」），可用 `--name` 指定；`--name` 只对省略 path 的写法生效，同时给出路径和 `--name` 会报用法错误并退出 2。
 - 第一个参数像路径（`.md` 结尾、含 `/` 或 `\`、`./`/`~` 开头、绝对路径）时仍按路径处理；像描述行（`1.` 开头、`前置:` 开头、含空格）时整串当描述。
 - 未设置 `autoTestPath` 又只写描述行时，报错并提示先 `set autoTestPath`。
 - 裸文件名（如 `login-flow`）在设置了 `autoTestPath` 时落到默认目录；带目录的路径按给定位置创建。
@@ -82,9 +73,11 @@ node scripts/zapi.mjs set --json                       # 机器可读
 
 解析并执行，结果写入同级 `response/`。`--timeout` 默认 30000 ms；`--check` 只做静态校验不发请求；`--json` 输出机器可读摘要（`--check` 也可与 `--json` 组合，输出 `{ok, file, steps, ...}`）；`--persist-params` 把本次 `=> param.xxx` 赋值回写到公共参数 JSON 文件（默认不回写，`param` 只存在于内存）。
 
-文本输出每步带「（断言 p/t）」，失败断言与失败操作各占一行，末尾汇总「断言：p/t 通过」；`--json` 的 `summary.assertions` 给总数，`steps[].assertions`、`steps[].failedOps`、`steps[].responseCode` 给明细。`--check` 的 `warnings` 列出静态告警（`.size` 恒真、`{N.response...}` 引用越界/前向引用/指向条件步骤），文本输出以「提示：」开头，不阻断运行。
+文本输出每步带「（断言 p/t）」，失败断言与失败操作各占一行，末尾汇总「断言：p/t 通过」；`--json` 的 `summary.assertions` 给总数，`steps[].assertions`、`steps[].failedOps`、`steps[].responseCode` 给明细。`--json` 与报告内嵌数据共用同一份字段映射（`lib/report.mjs` 的 `serializeStep`），`--json` 只是不含请求/响应明细并补上 `responseCode`、`failedOps`。`--check` 的 `warnings` 列出静态告警（`.size` 恒真、`{N.response...}` 引用越界/前向引用/指向条件步骤），文本输出以「提示：」开头，不阻断运行。
 
-`--check` 只解析章节、表格、DSL 与公共参数文件，不检查方法/请求体冲突；`GET`/`HEAD` 带请求体在真实 run 时才会报 `GET 请求不能带请求体参数，请在 url 段首显式声明方法`，退出码 1。 用户说「`--check` 报了这个错」时，先按用户命令跑一遍确认；`--check` 通过就再 run 一次拿真实报错与退出码，不要编造 `--check` 的输出。
+`--check --json` 的 `steps` 是 Markdown 里的步骤总数（含条件步骤与不会发请求的分支步骤），而 `--check` 文本输出的「接口步骤：N 个」只数会真正发请求的步骤，两者口径不同，不要互相印证。
+
+`--check` 只解析章节、表格、DSL 与公共参数文件，不检查方法/请求体冲突；`GET`/`HEAD` 带请求体在真实 run 时才会报 `GET 请求不能带请求体参数/param 参数，请在 url 段首显式声明方法`（方法名随实际请求方式变化），退出码 1。 用户说「`--check` 报了这个错」时，先按用户命令跑一遍确认；`--check` 通过就再 run 一次拿真实报错与退出码，不要编造 `--check` 的输出。
 
 退出码：`0` 全部通过；`1` 有步骤失败；`2` 用法/解析/配置错误。
 
